@@ -123,6 +123,9 @@ public class MarsViewerFX extends BorderPane {
 	private final ConverterSetups converterSetups;
 	private final CacheControl.CacheControls cacheControls;
 	private final PainterThread painterThread;
+	// PainterThread only holds a weak reference to its Paintable and silently
+	// exits once that is garbage collected, so this field must keep it alive.
+	private final PainterThread.Paintable paintable = this::paint;
 	private final ExecutorService renderingExecutorService;
 	private final MultiResolutionRenderer renderer;
 	private final RenderResultBuffer<ArgbRenderResult> renderResultBuffer;
@@ -183,7 +186,7 @@ public class MarsViewerFX extends BorderPane {
 		renderResultBuffer = new RenderResultBuffer<>(ArgbRenderResult::new);
 
 		painterThread = new PainterThread(new ThreadGroup("MarsViewerFX"),
-			"MarsViewerFX painter", this::paint);
+			"MarsViewerFX painter", paintable);
 		painterThread.setDaemon(true);
 
 		renderingExecutorService = new ForkJoinPool(options
@@ -440,7 +443,15 @@ public class MarsViewerFX extends BorderPane {
 		if (canvasWidth <= 0 || canvasHeight <= 0) return;
 
 		final long start = System.nanoTime();
-		final boolean repaint = renderer.paint(state);
+		final boolean repaint;
+		try {
+			repaint = renderer.paint(state);
+		}
+		catch (RuntimeException e) {
+			// The renderer is stopped while it may still be painting.
+			if (disposed) return;
+			throw e;
+		}
 		final double millis = (System.nanoTime() - start) / 1e6;
 
 		if (repaint) {
