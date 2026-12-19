@@ -90,9 +90,6 @@ import org.scijava.Context;
 import org.scijava.plugin.Parameter;
 import org.scijava.ui.UIService;
 
-import bdv.SpimSource;
-import bdv.spimdata.SpimDataMinimal;
-import bdv.spimdata.XmlIoSpimDataMinimal;
 import bdv.tools.HelpDialog;
 import bdv.tools.boundingbox.BoxSelectionOptions;
 import bdv.tools.boundingbox.TransformedBoxSelectionDialog;
@@ -103,7 +100,6 @@ import bdv.util.BdvFunctions;
 import bdv.util.BdvHandle;
 import bdv.util.BdvHandlePanel;
 import bdv.util.Bounds;
-import bdv.util.volatiles.SharedQueue;
 import bdv.viewer.ConverterSetups;
 import bdv.viewer.Interpolation;
 import bdv.viewer.Source;
@@ -112,7 +108,6 @@ import bdv.viewer.ViewerPanel;
 import bdv.viewer.ViewerState;
 import de.mpg.biochem.mars.fx.dialogs.RoverErrorDialog;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
-import de.mpg.biochem.mars.n5.*;
 import de.mpg.biochem.mars.metadata.MarsBdvSource;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.AbstractJsonConvertibleRecord;
@@ -122,9 +117,6 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
 import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
 import ij.IJ;
 import javafx.application.Platform;
-import mpicbg.spim.data.SpimDataException;
-import mpicbg.spim.data.registration.ViewRegistration;
-import mpicbg.spim.data.sequence.ViewId;
 
 public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 	AbstractJsonConvertibleRecord
@@ -142,23 +134,9 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 
 	protected final HelpDialog helpDialog;
 
-	// SharedQueue fetcher threads pull N5/Zarr chunks (local or, for a MinIO/S3-
-	// backed archive, over the network) as the user scrubs through timepoints.
-	// cores/2 undersizes this badly for a network source: chunk fetches are
-	// latency-bound (waiting on a round trip), not CPU-bound, so the old default
-	// left most of the possible concurrency unused — the same reasoning that led
-	// to widening the Dataset Explorer's bucket-walk thread pool well past core
-	// count. Floored at 16 regardless of core count, uncapped above it.
-	private static final int SHARED_QUEUE_FETCHER_THREADS =
-		Math.max(16, Runtime.getRuntime().availableProcessors());
 
-	protected final SharedQueue sharedQueue;
-
-	protected Map<String, List<Source<T>>> bdvSources;
-	protected Map<String, List<Source<T>>> bdvSourcesForExport;
-	protected Map<String, Map<String, long[]>> bdvSourceDimensions;
+	protected final MarsBdvSources<T> sources;
 	protected Map<String, SourceDisplaySettings> displaySettings;
-	protected final MarsN5SourceLoader sourceLoader = new MarsN5SourceLoader();
 	protected List<MarsBdvCard> cards;
 
 	protected final boolean useVolatile;
@@ -203,13 +181,10 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 
 		frame = new JFrame(archive.getName() + " Bdv");
 		helpDialog = new HelpDialog(frame);
-		sharedQueue = new SharedQueue(SHARED_QUEUE_FETCHER_THREADS);
+		sources = new MarsBdvSources<T>(useVolatile);
 
 		System.setProperty("apple.laf.useScreenMenuBar", "true");
 
-		bdvSources = new HashMap<String, List<Source<T>>>();
-		bdvSourcesForExport = new HashMap<String, List<Source<T>>>();
-		bdvSourceDimensions = new HashMap<String, Map<String, long[]>>();
 		displaySettings = new HashMap<String, SourceDisplaySettings>();
 
 		bdv = new BdvHandlePanel(frame, Bdv.options().is2D());
@@ -279,13 +254,10 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 
 		frame = new JFrame(archive.getName() + " Bdv");
 		helpDialog = new HelpDialog(frame);
-		sharedQueue = new SharedQueue(SHARED_QUEUE_FETCHER_THREADS);
+		sources = new MarsBdvSources<T>(useVolatile);
 
 		System.setProperty("apple.laf.useScreenMenuBar", "true");
 
-		bdvSources = new HashMap<String, List<Source<T>>>();
-		bdvSourcesForExport = new HashMap<String, List<Source<T>>>();
-		bdvSourceDimensions = new HashMap<String, Map<String, long[]>>();
 		displaySettings = new HashMap<String, SourceDisplaySettings>();
 
 		bdv = new BdvHandlePanel(frame, Bdv.options().is2D());
@@ -471,39 +443,13 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 
 	private void createView(MarsMetadata meta) {
 		activeMetaUID = meta.getUID();
-		if (!bdvSources.containsKey(meta.getUID())) {
-			try {
-				List<Source<T>> sources = new ArrayList<Source<T>>();
-				List<Source<T>> exportSources = new ArrayList<Source<T>>();
-
-				for (MarsBdvSource marsSource : meta.getBdvSources()) {
-					if (marsSource.isN5()) {
-						if (useVolatile) {
-							sources.add(sourceLoader.loadN5VolatileSource(marsSource, meta,
-								sharedQueue));
-							exportSources.add(sourceLoader.loadN5Source(marsSource, meta));
-						}
-						else {
-							Source<T> source = sourceLoader.loadN5Source(marsSource, meta);
-							sources.add(source);
-							exportSources.add(source);
-						}
-						syncSourceLoaderState(marsSource, meta);
-					}
-					else {
-						Source<T> source = loadAsSpimDataMinimal(marsSource, meta);
-						sources.add(source);
-						exportSources.add(source);
-					}
-				}
-
-				bdvSources.put(meta.getUID(), sources);
-				bdvSourcesForExport.put(meta.getUID(), exportSources);
-			}
-			catch (IOException e) {
-				e.printStackTrace();
-			}
+		try {
+			sources.load(meta);
 		}
+		catch (IOException e) {
+			e.printStackTrace();
+		}
+		numTimePoints = sources.getNumTimePoints();
 
 		List<SourceAndConverter<?>> sourcesAndConverters =
 			new ArrayList<SourceAndConverter<?>>();
@@ -516,7 +462,7 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 
 		sourcesAndConverters.clear();
 
-		for (Source<T> source : bdvSources.get(meta.getUID()))
+		for (Source<T> source : sources.getViewSources(meta.getUID()))
 			BdvFunctions.show(source, numTimePoints, Bdv.options().addTo(bdv));
 
 		initBrightness(0.001, 0.999, bdv.getViewerPanel().state(), bdv
@@ -531,24 +477,6 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 			ConverterSetup setup = bdv.getConverterSetups().getConverterSetup(
 				sourceAndConverter);
 			if (setup != null) setup.setupChangeListeners().add(s -> markModified());
-		}
-	}
-
-	private void syncSourceLoaderState(MarsBdvSource marsSource,
-		MarsMetadata meta)
-	{
-		if (sourceLoader.getNumTimePoints() > numTimePoints) numTimePoints =
-			sourceLoader.getNumTimePoints();
-
-		long[] dimensions = sourceLoader.getDimensions(meta.getUID(), marsSource
-			.getName());
-		if (dimensions != null) {
-			if (!bdvSourceDimensions.containsKey(meta.getUID())) {
-				Map<String, long[]> dimensionsMap = new HashMap<String, long[]>();
-				bdvSourceDimensions.put(meta.getUID(), dimensionsMap);
-			}
-			bdvSourceDimensions.get(meta.getUID()).put(marsSource.getName(),
-				dimensions);
 		}
 	}
 
@@ -600,9 +528,9 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 	}
 
 	public void exportView(Interval interval, int minTimePoint, int maxTimePoint) {
-		int numSources = bdvSourcesForExport.get(activeMetaUID).size();
+		int numSources = sources.getExportSources(activeMetaUID).size();
 
-		if (bdvSourcesForExport.get(activeMetaUID).stream().map(source -> source.getType()
+		if (sources.getExportSources(activeMetaUID).stream().map(source -> source.getType()
 			.getClass()).distinct().count() > 1)
 		{
 			Platform.runLater(new Runnable() {
@@ -625,7 +553,7 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 		for (int i = 0; i < numSources; i++) {
 			ArrayList<RandomAccessibleInterval<T>> raiList =
 				new ArrayList<RandomAccessibleInterval<T>>();
-			Source<T> bdvSource = bdvSourcesForExport.get(activeMetaUID).get(i);
+			Source<T> bdvSource = sources.getExportSources(activeMetaUID).get(i);
 
 			for (int t = minTimePoint; t <= maxTimePoint; t++) {
 
@@ -696,56 +624,6 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 	}
 
 
-	private Source<T> loadAsSpimDataMinimal(MarsBdvSource source,
-		MarsMetadata meta)
-	{
-		SpimDataMinimal spimData;
-		try {
-			spimData = new XmlIoSpimDataMinimal().load(source.getPath());
-
-			// Add transforms to spimData...
-			Map<ViewId, ViewRegistration> registrations = spimData
-				.getViewRegistrations().getViewRegistrations();
-
-			for (ViewId id : registrations.keySet()) {
-				if (source.getCorrectDrift()) {
-					double dX = meta.getPlane(0, 0, 0, id.getTimePointId()).getXDrift();
-					double dY = meta.getPlane(0, 0, 0, id.getTimePointId()).getYDrift();
-					registrations.get(id).getModel().set(source.getAffineTransform3D(dX,
-						dY));
-				}
-				else registrations.get(id).getModel().set(source
-					.getAffineTransform3D());
-			}
-
-			if (spimData.getSequenceDescription().getTimePoints()
-				.size() > numTimePoints) numTimePoints = spimData
-					.getSequenceDescription().getTimePoints().size();
-			
-			Source<T> spimSource = new SpimSource<T>(spimData, 0, source.getName());
-			
-			//There must be a better way to get the dimensions from a spimSource...
-			RandomAccessibleInterval<T> img = spimSource.getSource(0, 0);
-			
-			int dims = img.numDimensions();
-			long[] dimensions = new long[dims + 1];
-			img.dimensions(dimensions);
-			dimensions[dimensions.length - 1] = spimData.getSequenceDescription().getTimePoints().size();
-			
-			if (!bdvSourceDimensions.containsKey(meta.getUID())) {
-				Map<String, long[]> dimensionsMap = new HashMap<String, long[]>();
-				bdvSourceDimensions.put(meta.getUID(), dimensionsMap);
-			}
-			bdvSourceDimensions.get(meta.getUID()).put(source.getName(), dimensions);
-			
-			return spimSource;
-		}
-		catch (SpimDataException e) {
-			e.printStackTrace();
-		}
-		return null;
-	}
-
 	public void showHelp(boolean showHelp) {
 		helpDialog.setVisible(showHelp);
 	}
@@ -763,23 +641,23 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 	}
 
 	public List<String> getSourceNames() {
-		return bdvSourcesForExport.get(activeMetaUID).stream().map(source -> source.getName()).collect(Collectors.toList());
+		return sources.getExportSources(activeMetaUID).stream().map(source -> source.getName()).collect(Collectors.toList());
 	}
 
 	public List<String> getSourceNames(String metaUID) {
-		return bdvSourcesForExport.get(metaUID).stream().map(source -> source.getName()).collect(Collectors.toList());
+		return sources.getExportSources(metaUID).stream().map(source -> source.getName()).collect(Collectors.toList());
 	}
 	
 	public Source<T> getSource(String name) {
-		return bdvSourcesForExport.get(activeMetaUID).stream().filter(source -> source.getName().equals(name)).findFirst().get();
+		return sources.getExportSources(activeMetaUID).stream().filter(source -> source.getName().equals(name)).findFirst().get();
 	}
 
 	public Source<T> getSource(String metaUID, String name) {
-		return bdvSourcesForExport.get(metaUID).stream().filter(source -> source.getName().equals(name)).findFirst().get();
+		return sources.getExportSources(metaUID).stream().filter(source -> source.getName().equals(name)).findFirst().get();
 	}
 	
 	public long[] getSourceDimensions(String name) {
-		return bdvSourceDimensions.get(activeMetaUID).get(name);
+		return sources.getDimensions(activeMetaUID, name);
 	}
 	
 	public int getMaximumTimePoints() {
@@ -993,44 +871,8 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
  			card.setArchive(null);
  		if (molecule != null) molecule.setParent(null);
  		molecule = null;
- 		sourceLoader.close();
+ 		sources.close();
  	}
-
-	private class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
-
-		public String name;
-		public int color;
-		public double min, max;
-
-		public SourceDisplaySettings(JsonParser jParser) throws IOException {
-			super();
-			fromJSON(jParser);
-		}
-
-		public SourceDisplaySettings(String name, ConverterSetup converterSetup) {
-			this.name = name;
-			this.color = converterSetup.getColor().get();
-			this.min = converterSetup.getDisplayRangeMin();
-			this.max = converterSetup.getDisplayRangeMax();
-		}
-
-		@Override
-		protected void createIOMaps() {
-
-			setJsonField("name", jGenerator -> jGenerator.writeStringField("name",
-				name), jParser -> name = jParser.getText());
-
-			setJsonField("color", jGenerator -> jGenerator.writeNumberField("color",
-				color), jParser -> color = jParser.getIntValue());
-
-			setJsonField("min", jGenerator -> jGenerator.writeNumberField("min", min),
-				jParser -> min = jParser.getIntValue());
-
-			setJsonField("max", jGenerator -> jGenerator.writeNumberField("max", max),
-				jParser -> max = jParser.getIntValue());
-
-		}
-	}
 
 	/**
 	 * Get a "good" initial viewer transform. The viewer transform is chosen such
