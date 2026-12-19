@@ -403,6 +403,10 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		getNode().addEventFilter(DashboardChangedEvent.DASHBOARD_CHANGED,
 			markDirty::handle);
 
+		// Colours, LUTs and display ranges in the Image tabs, which are shared.
+		if (imageMetadataTab.getImagePane() != null) imageMetadataTab.getImagePane()
+			.addSourceSettingsEditListener(() -> dirty.set(true));
+
 		// Regions/positions, excluding the view-only UPDATE_PLOT_AREA redraw echo
 		getNode().addEventFilter(PlotEvent.PLOT_EVENT, e -> {
 			if (!"UPDATE_PLOT_AREA".equals(e.getEventType().getName())) dirty.set(
@@ -431,6 +435,9 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		
 		moleculesTab = createMoleculesTab(context);
 		tabSet.add(moleculesTab);
+		if (moleculesTab.getImagePane() != null && imageMetadataTab
+			.getImagePane() != null) moleculesTab.getImagePane().shareSourceSettings(
+				imageMetadataTab.getImagePane());
 
 		commentsTab = new CommentsTab(context);
 		tabSet.add(commentsTab);

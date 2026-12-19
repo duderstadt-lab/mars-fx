@@ -45,6 +45,7 @@ import org.scijava.Context;
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
+import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.event.InitializeMoleculeArchiveEvent;
 import de.mpg.biochem.mars.fx.event.MoleculeArchiveEvent;
@@ -639,6 +640,12 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 	@Override
 	public ArrayList<Menu> getMenus() {
 		return null;
+	}
+
+	@Override
+	public MarsImagePane getImagePane() {
+		return moleculeCenterPane instanceof AbstractMoleculeCenterPane
+			? (((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane).getImagePane()) : null;
 	}
 
 	@Override

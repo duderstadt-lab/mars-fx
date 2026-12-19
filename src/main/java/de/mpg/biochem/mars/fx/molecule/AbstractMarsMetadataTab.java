@@ -40,6 +40,8 @@ import org.scijava.Context;
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
+import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
+import de.mpg.biochem.mars.fx.molecule.metadataTab.AbstractMetadataCenterPane;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.event.InitializeMoleculeArchiveEvent;
 import de.mpg.biochem.mars.fx.event.MetadataEvent;
@@ -324,6 +326,12 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 		return new ArrayList<Menu>();
 	}
 	
+	@Override
+	public MarsImagePane getImagePane() {
+		return metadataCenterPane instanceof AbstractMetadataCenterPane
+			? (((AbstractMetadataCenterPane<?>) metadataCenterPane).getImagePane()) : null;
+	}
+
 	@Override
 	public void setMarsBdvFrames(MarsBdvFrame[] marsBdvFrames) {
 		this.marsBdvFrames = marsBdvFrames;
