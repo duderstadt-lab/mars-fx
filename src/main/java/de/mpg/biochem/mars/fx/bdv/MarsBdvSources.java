@@ -36,6 +36,8 @@ import java.util.List;
 import java.util.Map;
 
 import net.imglib2.RandomAccessibleInterval;
+import net.imglib2.converter.Converter;
+import net.imglib2.display.RealARGBColorConverter;
 import net.imglib2.type.NativeType;
 import net.imglib2.type.numeric.NumericType;
 
@@ -194,7 +196,9 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 	/**
 	 * Wraps a source with a converter to ARGB and a {@link ConverterSetup}
 	 * exactly as {@code BdvFunctions.show(Source, ...)} does, so a viewer built
-	 * on these renders like a BigDataViewer window.
+	 * on these renders like a BigDataViewer window. Converters of real valued
+	 * sources are {@link LutColorConverter}s, so a LUT can be used instead of a
+	 * colour.
 	 *
 	 * @param source the source.
 	 * @param setupId setup id for the {@link ConverterSetup}.
@@ -207,9 +211,12 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 		final Object type = source.getType();
 		if (!(type instanceof NumericType)) throw new IllegalArgumentException(
 			"Unknown source type. Expected a NumericType.");
+		Converter converter = BigDataViewer.createConverterToARGB(
+			(NumericType) type);
+		if (converter instanceof RealARGBColorConverter) converter =
+			new LutColorConverter((RealARGBColorConverter) converter);
 		final SourceAndConverter<?> soc = BigDataViewer.wrapWithTransformedSource(
-			new SourceAndConverter(source, BigDataViewer.createConverterToARGB(
-				(NumericType) type)));
+			new SourceAndConverter(source, converter));
 		return new SourceAndConverterSetup(soc, BigDataViewer.createConverterSetup(
 			soc, setupId));
 	}

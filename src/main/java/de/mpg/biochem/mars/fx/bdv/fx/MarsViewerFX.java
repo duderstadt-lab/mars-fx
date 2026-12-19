@@ -36,9 +36,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import net.imglib2.realtransform.AffineTransform3D;
 
@@ -66,9 +69,11 @@ import bdv.viewer.ViewerStateChange;
 import bdv.viewer.render.MultiResolutionRenderer;
 import bdv.viewer.render.PainterThread;
 import bdv.viewer.render.RenderTarget;
+import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
+import de.mpg.biochem.mars.fx.util.FijiLuts;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -138,6 +143,8 @@ public class MarsViewerFX extends BorderPane {
 	private final RenderResultBuffer<ArgbRenderResult> renderResultBuffer;
 	private final TransformEventHandler2D transformEventHandler;
 	private final Map<String, Behaviour> behaviours = new HashMap<>();
+	private final List<Consumer<SourceAndConverter<?>>> lutListeners =
+		new CopyOnWriteArrayList<>();
 
 	private final Pane canvasPane;
 	private final ImageView imageView;
@@ -393,6 +400,45 @@ public class MarsViewerFX extends BorderPane {
 
 	public ConverterSetups getConverterSetups() {
 		return converterSetups;
+	}
+
+	/** True if the source can be shown with a LUT. */
+	public boolean supportsLut(final SourceAndConverter<?> soc) {
+		return soc.getConverter() instanceof LutColorConverter;
+	}
+
+	/** Name of the LUT a source is shown with, or null if it uses a colour. */
+	public String getLutName(final SourceAndConverter<?> soc) {
+		final LutColorConverter.Lut lut = getLut(soc);
+		return lut == null ? null : lut.name;
+	}
+
+	/** The LUT a source is shown with, or null if it uses a colour. */
+	public LutColorConverter.Lut getLut(final SourceAndConverter<?> soc) {
+		return supportsLut(soc) ? ((LutColorConverter<?>) soc.getConverter())
+			.getLut() : null;
+	}
+
+	/**
+	 * Shows a source with one of Fiji's LUTs, or with its colour if
+	 * {@code name} is null or there is no such LUT. May be called from any
+	 * thread.
+	 *
+	 * @param soc the source.
+	 * @param name LUT name, see {@link FijiLuts#names()}.
+	 */
+	public void setLut(final SourceAndConverter<?> soc, final String name) {
+		if (!supportsLut(soc) || Objects.equals(name, getLutName(soc))) return;
+		final int[] colors = FijiLuts.load(name);
+		((LutColorConverter<?>) soc.getConverter()).setLut(colors == null ? null
+			: new LutColorConverter.Lut(name, colors));
+		lutListeners.forEach(listener -> listener.accept(soc));
+		requestRepaint();
+	}
+
+	/** Adds a listener that is called when the LUT of a source changes. */
+	public void addLutListener(final Consumer<SourceAndConverter<?>> listener) {
+		lutListeners.add(listener);
 	}
 
 	/** The converter setup of each source, in source order. */

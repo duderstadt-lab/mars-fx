@@ -324,7 +324,9 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 				.getConverterSetup(soc);
 			if (setup == null) continue;
 			String name = soc.getSpimSource().getName();
-			imageDisplaySettings.put(name, new SourceDisplaySettings(name, setup));
+			SourceDisplaySettings settings = new SourceDisplaySettings(name, setup);
+			settings.lut = imageViewer.getLutName(soc);
+			imageDisplaySettings.put(name, settings);
 		}
 	}
 
@@ -335,7 +337,9 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 				.getSpimSource().getName());
 			ConverterSetup setup = viewer.getConverterSetups().getConverterSetup(
 				soc);
-			if (settings != null && setup != null) settings.applyTo(setup);
+			if (settings == null || setup == null) continue;
+			settings.applyTo(setup);
+			viewer.setLut(soc, settings.lut);
 		}
 	}
 

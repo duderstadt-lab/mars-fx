@@ -39,10 +39,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
@@ -72,7 +70,7 @@ import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.molecule.MoleculeArchive;
 import de.mpg.biochem.mars.molecule.MoleculeArchiveWindow;
 import de.mpg.biochem.mars.util.MarsFigure;
-import ij.IJ;
+import de.mpg.biochem.mars.fx.util.FijiLuts;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
@@ -130,8 +128,6 @@ public class KymographPane {
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 	private static final DateTimeFormatter CREATED_FORMAT = DateTimeFormatter
 		.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
-	private static final String[] BUILT_IN_LUTS = { "Grays", "Red", "Green",
-		"Blue", "Cyan", "Magenta", "Yellow" };
 
 	private static File lastExportDirectory;
 
@@ -1245,17 +1241,7 @@ public class KymographPane {
 		filterChannelComboBox.getItems().clear();
 		filterChannelComboBox.getItems().add(0);
 
-		Set<String> luts = new LinkedHashSet<>();
-		for (String lut : BUILT_IN_LUTS)
-			luts.add(lut);
-		try {
-			String[] installed = IJ.getLuts();
-			if (installed != null) for (String lut : installed)
-				luts.add(lut);
-		}
-		catch (Throwable e) {
-			// ImageJ is not initialized, use the built in LUTs.
-		}
+		List<String> luts = FijiLuts.names();
 
 		for (ChannelSettings channel : settings.channels) {
 			filterChannelComboBox.getItems().add(channel.channel);

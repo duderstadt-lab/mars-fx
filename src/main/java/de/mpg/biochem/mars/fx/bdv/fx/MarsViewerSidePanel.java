@@ -35,6 +35,7 @@ import java.util.List;
 import net.imglib2.type.numeric.ARGBType;
 
 import org.controlsfx.control.RangeSlider;
+import org.controlsfx.control.SearchableComboBox;
 
 import bdv.tools.brightness.ConverterSetup;
 import bdv.util.Bounds;
@@ -42,7 +43,9 @@ import bdv.viewer.ConverterSetupBounds;
 import bdv.viewer.Interpolation;
 import bdv.viewer.SourceAndConverter;
 import bdv.viewer.ViewerStateChange;
+import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
+import de.mpg.biochem.mars.fx.util.FijiLuts;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
@@ -61,6 +64,9 @@ import javafx.scene.control.TitledPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.image.ImageView;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.ColumnConstraints;
@@ -75,8 +81,8 @@ import javafx.scene.paint.Color;
  * Settings for a {@link MarsViewerFX}, the JavaFX counterpart of the
  * BigDataViewer window's cards, in collapsible sections:
  * <ul>
- * <li>Sources: visibility and colour of each source, and the display range of
- * the selected source with its slider bounds.</li>
+ * <li>Sources: visibility and colour of each source, and the LUT and display
+ * range of the selected source with its slider bounds.</li>
  * <li>Display: interpolation, timepoint, full view, auto contrast and render
  * options.</li>
  * </ul>
@@ -87,6 +93,7 @@ public class MarsViewerSidePanel extends BorderPane {
 
 	private static final double LOW_CUTOFF = 0.001;
 	private static final double HIGH_CUTOFF = 0.999;
+	private static final String NO_LUT = "None (use colour)";
 
 	private final MarsViewerFX viewer;
 	private final List<TitledPane> sections = new ArrayList<>();
@@ -96,7 +103,10 @@ public class MarsViewerSidePanel extends BorderPane {
 	private final List<SourceRow> rows = new ArrayList<>();
 	private SourceAndConverter<?> selected;
 
-	private final Label rangeTitle = new Label();
+	private final Label sourceTitle = new Label();
+	private final SearchableComboBox<String> lutComboBox =
+		new SearchableComboBox<>();
+	private boolean syncingLut = false;
 	private final RangeSlider rangeSlider = new RangeSlider(0, 65535, 0, 65535);
 	private final TextField minField = numberField();
 	private final TextField maxField = numberField();
@@ -136,6 +146,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		viewer.state().changeListeners().add(this::viewerStateChanged);
 		viewer.getConverterSetups().listeners().add(
 			setup -> Platform.runLater(() -> setupChanged(setup)));
+		viewer.addLutListener(soc -> Platform.runLater(() -> lutChanged(soc)));
 
 		rebuildSourceRows();
 		updateDisplayControls();
@@ -186,6 +197,7 @@ public class MarsViewerSidePanel extends BorderPane {
 	private void updateSelection() {
 		for (SourceRow row : rows)
 			row.setSelected(row.soc == selected);
+		updateLutEditor();
 		updateRangeEditor();
 	}
 
@@ -201,13 +213,36 @@ public class MarsViewerSidePanel extends BorderPane {
 		if (setup == selectedSetup()) updateRangeEditor();
 	}
 
-	/** One source: visibility, colour and name. Click to edit its range. */
+	private void lutChanged(final SourceAndConverter<?> soc) {
+		for (SourceRow row : rows)
+			if (row.soc == soc) row.updateLut();
+		if (soc == selected) updateLutEditor();
+	}
+
+	private void updateLutEditor() {
+		final boolean supported = selected != null && viewer.supportsLut(selected);
+		final String name = supported ? viewer.getLutName(selected) : null;
+		syncingLut = true;
+		try {
+			lutComboBox.setDisable(!supported);
+			lutComboBox.setValue(name == null ? NO_LUT : name);
+		}
+		finally {
+			syncingLut = false;
+		}
+	}
+
+	/**
+	 * One source: visibility, colour and name, with a preview of its LUT if it
+	 * has one. Click to edit its LUT and range.
+	 */
 	private final class SourceRow {
 
 		final SourceAndConverter<?> soc;
 		final HBox box;
 		final CheckBox visible = new CheckBox();
 		final ColorPicker color = new ColorPicker();
+		final ImageView lutPreview = new ImageView();
 		boolean syncing = false;
 
 		SourceRow(final SourceAndConverter<?> soc) {
@@ -223,25 +258,49 @@ public class MarsViewerSidePanel extends BorderPane {
 
 			color.getStyleClass().add("button");
 			color.setStyle("-fx-color-label-visible: false;");
-			color.setTooltip(new Tooltip("Colour"));
+			color.setTooltip(new Tooltip(
+				"Colour. Picking one replaces the source's LUT."));
 			color.setDisable(setup == null || !setup.supportsColor());
 			color.valueProperty().addListener((ob, o, n) -> {
 				if (syncing || n == null || setup == null) return;
 				setup.setColor(new ARGBType(ARGBType.rgba((int) Math.round(n
 					.getRed() * 255), (int) Math.round(n.getGreen() * 255), (int) Math
 						.round(n.getBlue() * 255), 255)));
+				viewer.setLut(soc, null);
 			});
+
+			lutPreview.setFitWidth(48);
+			lutPreview.setFitHeight(12);
+			final Tooltip lutTooltip = new Tooltip();
+			lutTooltip.setOnShowing(e -> lutTooltip.setText("LUT: " + viewer
+				.getLutName(soc)));
+			Tooltip.install(lutPreview, lutTooltip);
 
 			final Label name = new Label(soc.getSpimSource().getName());
 			name.setMaxWidth(Double.MAX_VALUE);
 			HBox.setHgrow(name, Priority.ALWAYS);
 
-			box = new HBox(6, visible, color, name);
+			box = new HBox(6, visible, color, lutPreview, name);
 			box.setAlignment(Pos.CENTER_LEFT);
 			box.setPadding(new Insets(2, 4, 2, 4));
 			box.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> select(soc));
 
 			updateColor();
+			updateLut();
+		}
+
+		/** Shows the LUT next to the colour, which is dimmed meanwhile. */
+		void updateLut() {
+			final LutColorConverter.Lut lut = viewer.getLut(soc);
+			lutPreview.setVisible(lut != null);
+			lutPreview.setManaged(lut != null);
+			color.setOpacity(lut == null ? 1 : 0.4);
+			if (lut == null) return;
+			final int n = lut.colors.length;
+			final WritableImage image = new WritableImage(n, 1);
+			image.getPixelWriter().setPixels(0, 0, n, 1, PixelFormat
+				.getIntArgbInstance(), lut.colors, 0, n);
+			lutPreview.setImage(image);
 		}
 
 		void updateColor() {
@@ -269,7 +328,24 @@ public class MarsViewerSidePanel extends BorderPane {
 	}
 
 	private VBox buildRangeEditor() {
-		rangeTitle.setStyle("-fx-font-weight: bold;");
+		sourceTitle.setStyle("-fx-font-weight: bold;");
+
+		// Only existing LUTs can be picked. Typing filters the list.
+		lutComboBox.getItems().add(NO_LUT);
+		lutComboBox.getItems().addAll(FijiLuts.names());
+		lutComboBox.setMaxWidth(Double.MAX_VALUE);
+		lutComboBox.setMinWidth(60);
+		lutComboBox.setTooltip(new Tooltip(
+			"Show the source with one of Fiji's lookup tables instead of a colour"));
+		lutComboBox.valueProperty().addListener((ob, o, n) -> {
+			if (syncingLut || selected == null || n == null || n.isEmpty()) return;
+			viewer.setLut(selected, NO_LUT.equals(n) ? null : n);
+		});
+		HBox.setHgrow(lutComboBox, Priority.ALWAYS);
+		final Label lutLabel = new Label("LUT");
+		lutLabel.setMinWidth(Region.USE_PREF_SIZE);
+		final HBox lutBox = new HBox(6, lutLabel, lutComboBox);
+		lutBox.setAlignment(Pos.CENTER_LEFT);
 
 		rangeSlider.setMaxWidth(Double.MAX_VALUE);
 		final ChangeListener<Number> sliderListener = (ob, o, n) -> {
@@ -333,18 +409,17 @@ public class MarsViewerSidePanel extends BorderPane {
 		final HBox buttons = new HBox(6, auto, full);
 		buttons.setAlignment(Pos.CENTER_RIGHT);
 
-		return new VBox(6, rangeTitle, rangeSlider, grid, buttons);
+		return new VBox(6, sourceTitle, lutBox, rangeSlider, grid, buttons);
 	}
 
 	private void updateRangeEditor() {
 		final ConverterSetup setup = selectedSetup();
 		rangeEditor.setDisable(setup == null);
 		if (setup == null) {
-			rangeTitle.setText("Display range");
+			sourceTitle.setText("No source selected");
 			return;
 		}
-		rangeTitle.setText("Display range · " + selected.getSpimSource()
-			.getName());
+		sourceTitle.setText(selected.getSpimSource().getName());
 
 		final Bounds b = bounds().getBounds(setup);
 		final double low = Math.min(b.getMinBound(), setup.getDisplayRangeMin());
