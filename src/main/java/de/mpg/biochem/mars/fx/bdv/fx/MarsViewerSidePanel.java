@@ -459,7 +459,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		timeSpinner.setValueFactory(timeFactory);
 		timeSpinner.setEditable(true);
 		timeSpinner.setPrefWidth(110);
-		timeSpinner.setTooltip(new Tooltip("Timepoint (M next, N previous)"));
+		timeSpinner.setTooltip(new Tooltip("Timepoint (right and left arrow keys, with shift 10 at a time)"));
 		timeFactory.valueProperty().addListener((ob, o, n) -> {
 			if (syncingDisplay || n == null) return;
 			viewer.state().setCurrentTimepoint(n);

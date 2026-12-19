@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
@@ -92,7 +93,9 @@ import javafx.scene.layout.CornerRadii;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.Window;
@@ -105,10 +108,11 @@ import javafx.stage.Window;
  * replaces the Swing display with an {@link ImageView} backed by a
  * {@link PixelBuffer}.
  * <p>
- * Navigation matches a 2D BigDataViewer window: right or middle drag pans,
- * left drag rotates, scroll zooms (shift faster, ctrl slower), arrow keys zoom
- * and rotate, {@code I} toggles interpolation and {@code M}/{@code N} (or
- * {@code ]}/{@code [}) step through timepoints.
+ * Navigation follows a 2D BigDataViewer window, except that dragging with any
+ * mouse button pans and nothing rotates: scroll zooms (shift faster, ctrl
+ * slower), as do the up and down keys, left and right (shift 10 at a time) and
+ * {@code M}/{@code N} (or {@code ]}/{@code [}) step through timepoints and
+ * {@code I} toggles interpolation.
  * <p>
  * Call {@link #dispose()} when the viewer is no longer needed to stop its
  * threads.
@@ -116,6 +120,9 @@ import javafx.stage.Window;
 public class MarsViewerFX extends BorderPane {
 
 	private static final int MAX_CACHED_DISPLAY_IMAGES = 8;
+	private static final int FAST_TIME_STEP = 10;
+	private static final String INFO_STYLE =
+		"-fx-text-fill: white; -fx-background-color: rgba(0,0,0,0.45); -fx-padding: 1 6 1 6; -fx-font-family: monospace;";
 
 	private final ViewerOptions.Values options;
 
@@ -139,6 +146,11 @@ public class MarsViewerFX extends BorderPane {
 	private final HBox timeBar;
 	private final Label statsLabel;
 	private final Label messageLabel;
+
+	// Text over the image, as in a BigDataViewer window.
+	private final Label timepointLabel = infoLabel();
+	private final Label positionLabel = infoLabel();
+	private boolean mouseInside = false;
 
 	// Render-pixel size of the canvas, read by the painter thread.
 	private volatile int canvasWidth;
@@ -248,7 +260,15 @@ public class MarsViewerFX extends BorderPane {
 		messageLabel.setStyle("-fx-text-fill: #cccccc; -fx-font-size: 1.1em;");
 
 		installInputHandlers();
-		setCenter(new StackPane(canvasPane, messageLabel));
+		final VBox positionBox = new VBox(2, timepointLabel, positionLabel);
+		positionBox.setAlignment(Pos.TOP_RIGHT);
+		positionBox.setMouseTransparent(true);
+		positionBox.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+		final Insets infoMargin = new Insets(6);
+		final StackPane viewPane = new StackPane(canvasPane, positionBox, messageLabel);
+		StackPane.setAlignment(positionBox, Pos.TOP_RIGHT);
+		StackPane.setMargin(positionBox, infoMargin);
+		setCenter(viewPane);
 
 		// Time bar
 		timeSlider = new Slider(0, 0, 0);
@@ -282,7 +302,16 @@ public class MarsViewerFX extends BorderPane {
 		converterSetups.listeners().add(setup -> requestRepaint());
 
 		updateTimeControls();
+		updateTimepointLabel();
+		updatePositionLabel();
 		painterThread.start();
+	}
+
+	private static Label infoLabel() {
+		final Label label = new Label();
+		label.setMouseTransparent(true);
+		label.setStyle(INFO_STYLE);
+		return label;
 	}
 
 	// ---------------------------------------------------------------------
@@ -505,6 +534,7 @@ public class MarsViewerFX extends BorderPane {
 		if (statsLabel.isVisible()) statsLabel.setText(String.format(
 			"%d×%d @ %.2f · %.1f ms · full res %.1f ms", w, h, scaleFactor,
 			lastPaintMillis, fullResolutionPaintMillis));
+		updatePositionLabel();
 	}
 
 	private DisplayImage getDisplayImage(final int w, final int h) {
@@ -563,6 +593,30 @@ public class MarsViewerFX extends BorderPane {
 	}
 
 	// ---------------------------------------------------------------------
+	// Text over the image
+
+	private void updateTimepointLabel() {
+		timepointLabel.setVisible(state.getCurrentSource() != null);
+	}
+
+	private void updatePositionLabel() {
+		final boolean show = mouseInside && state.getCurrentSource() != null;
+		positionLabel.setVisible(show);
+		if (!show) return;
+		final double[] position = mousePosition();
+		positionLabel.setText(String.format(Locale.US, "%6.1f, %6.1f", position[0],
+			position[1]));
+	}
+
+	/** Global coordinates of the mouse. */
+	private double[] mousePosition() {
+		final double[] position = new double[3];
+		state.getViewerTransform().applyInverse(position, new double[] { mouseX,
+			mouseY, 0 });
+		return position;
+	}
+
+	// ---------------------------------------------------------------------
 	// Size
 
 	private void watchRenderScale(final Window window) {
@@ -595,20 +649,22 @@ public class MarsViewerFX extends BorderPane {
 	// Input
 
 	private void installInputHandlers() {
-		canvasPane.addEventHandler(MouseEvent.MOUSE_MOVED, e -> updateMouse(e));
+		canvasPane.addEventHandler(MouseEvent.MOUSE_MOVED, this::updateMouse);
+
+		canvasPane.addEventHandler(MouseEvent.MOUSE_EXITED, e -> {
+			mouseInside = false;
+			updatePositionLabel();
+		});
 
 		canvasPane.addEventHandler(MouseEvent.MOUSE_PRESSED, e -> {
 			canvasPane.requestFocus();
 			updateMouse(e);
 			if (activeDrag != null) return;
-			final String name;
-			if (e.getButton() == MouseButton.PRIMARY) name =
-				TransformEventHandler2D.DRAG_ROTATE;
-			else if (e.getButton() == MouseButton.SECONDARY || e
-				.getButton() == MouseButton.MIDDLE) name =
-					TransformEventHandler2D.DRAG_TRANSLATE;
-			else return;
-			final Behaviour b = behaviours.get(name);
+			if (e.getButton() != MouseButton.PRIMARY && e
+				.getButton() != MouseButton.SECONDARY && e
+					.getButton() != MouseButton.MIDDLE) return;
+			final Behaviour b = behaviours.get(
+				TransformEventHandler2D.DRAG_TRANSLATE);
 			if (b instanceof DragBehaviour) {
 				activeDrag = (DragBehaviour) b;
 				activeDrag.init(mouseX, mouseY);
@@ -679,13 +735,11 @@ public class MarsViewerFX extends BorderPane {
 					? TransformEventHandler2D.KEY_ZOOM_OUT_SLOW
 					: TransformEventHandler2D.KEY_ZOOM_OUT);
 			case LEFT:
-				return click(shift ? TransformEventHandler2D.ROTATE_LEFT_FAST : ctrl
-					? TransformEventHandler2D.ROTATE_LEFT_SLOW
-					: TransformEventHandler2D.ROTATE_LEFT);
+				stepTimepoint(shift ? -FAST_TIME_STEP : -1);
+				return true;
 			case RIGHT:
-				return click(shift ? TransformEventHandler2D.ROTATE_RIGHT_FAST : ctrl
-					? TransformEventHandler2D.ROTATE_RIGHT_SLOW
-					: TransformEventHandler2D.ROTATE_RIGHT);
+				stepTimepoint(shift ? FAST_TIME_STEP : 1);
+				return true;
 			case I:
 				toggleInterpolation();
 				return true;
@@ -716,6 +770,8 @@ public class MarsViewerFX extends BorderPane {
 	private void updateMouse(final double x, final double y) {
 		mouseX = (int) Math.round(x * outputScale);
 		mouseY = (int) Math.round(y * outputScale);
+		mouseInside = true;
+		updatePositionLabel();
 	}
 
 	/** Toggles between nearest-neighbour and linear interpolation. */
@@ -743,6 +799,8 @@ public class MarsViewerFX extends BorderPane {
 				requestRepaint();
 				break;
 			case CURRENT_SOURCE_CHANGED:
+				Platform.runLater(this::updateTimepointLabel);
+				break;
 			case CURRENT_GROUP_CHANGED:
 			case GROUP_NAME_CHANGED:
 				break;
@@ -760,6 +818,7 @@ public class MarsViewerFX extends BorderPane {
 		timeSlider.setValue(t);
 		updatingTimeSlider = false;
 		timeSlider.setDisable(numTimepoints <= 1);
+		timepointLabel.setText("t = " + t);
 		timeLabel.setText("t " + t + " / " + Math.max(0, numTimepoints - 1));
 	}
 
