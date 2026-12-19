@@ -84,7 +84,7 @@ import javafx.scene.paint.Color;
  * Content of the Image tabs: a JavaFX BigDataViewer display of the Bdv sources
  * of a metadata record, with sections for overlays and tools in its side panel.
  * In the Metadata tab it shows the selected record. In the Molecules tab it
- * shows the record of the selected molecule, centred on the molecule.
+ * shows the record of the selected molecule, centered on the molecule.
  * <p>
  * The viewer and its threads are created the first time something is shown.
  * Methods must be called on the JavaFX thread, except for those of
@@ -140,7 +140,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	}
 
 	/**
-	 * Uses the source settings (colour, LUT, display range and visibility) of
+	 * Uses the source settings (color, LUT, display range and visibility) of
 	 * another pane from now on, so a change in one is shown in both. Must be
 	 * called before anything is shown.
 	 */
@@ -206,7 +206,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 					"The metadata record of this molecule is not in the archive.");
 				else loading = showRecord(metadata);
 			}
-			// Otherwise centred once loaded.
+			// Otherwise centered once loaded.
 			if (!loading && !sameMolecule) centerOnMolecule();
 		}
 		sections.forEach(ImageSection::recordChanged);
@@ -302,7 +302,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		return true;
 	}
 
-	/** Centres the view on the selected molecule, if its position is known. */
+	/** Centers the view on the selected molecule, if its position is known. */
 	void centerOnMolecule() {
 		if (!moleculeView || !loaded.get() || molecule == null ||
 			locationSection == null) return;
@@ -694,12 +694,12 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 			return names == null ? Collections.emptySet() : new ArrayList<>(names);
 		}
 
-		/** Visits the molecules of a record until {@code cancelled} is true. */
-		void forEachMolecule(final String metaUID, final BooleanSupplier cancelled,
+		/** Visits the molecules of a record until {@code canceled} is true. */
+		void forEachMolecule(final String metaUID, final BooleanSupplier canceled,
 			final Consumer<Molecule> visitor)
 		{
 			for (String uid : new ArrayList<>(archive.getMoleculeUIDs())) {
-				if (cancelled.getAsBoolean()) return;
+				if (canceled.getAsBoolean()) return;
 				if (!metaUID.equals(archive.getMetadataUIDforMolecule(uid))) continue;
 				final Molecule molecule = archive.get(uid);
 				if (molecule != null) visitor.accept(molecule);

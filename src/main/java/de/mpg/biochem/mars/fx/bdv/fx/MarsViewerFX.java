@@ -430,7 +430,7 @@ public class MarsViewerFX extends BorderPane {
 	}
 
 	/**
-	 * Shows a message centred over the image, or hides it if {@code message} is
+	 * Shows a message centered over the image, or hides it if {@code message} is
 	 * null. May be called from any thread.
 	 */
 	public void setMessage(final String message) {
@@ -512,13 +512,13 @@ public class MarsViewerFX extends BorderPane {
 			setup.setDisplayRange(range.getMinBound(), range.getMaxBound());
 	}
 
-	/** Shows the whole current source, centred, once the viewer has a size. */
+	/** Shows the whole current source, centered, once the viewer has a size. */
 	public void setFullView() {
 		showWhenSized(() -> state.setViewerTransform(fullViewTransform()));
 	}
 
 	/**
-	 * Centres the view on a position, once the viewer has a size. May be called
+	 * Centers the view on a position, once the viewer has a size. May be called
 	 * from any thread.
 	 *
 	 * @param x global X.
@@ -578,20 +578,20 @@ public class MarsViewerFX extends BorderPane {
 		return soc.getConverter() instanceof LutColorConverter;
 	}
 
-	/** Name of the LUT a source is shown with, or null if it uses a colour. */
+	/** Name of the LUT a source is shown with, or null if it uses a color. */
 	public String getLutName(final SourceAndConverter<?> soc) {
 		final LutColorConverter.Lut lut = getLut(soc);
 		return lut == null ? null : lut.name;
 	}
 
-	/** The LUT a source is shown with, or null if it uses a colour. */
+	/** The LUT a source is shown with, or null if it uses a color. */
 	public LutColorConverter.Lut getLut(final SourceAndConverter<?> soc) {
 		return supportsLut(soc) ? ((LutColorConverter<?>) soc.getConverter())
 			.getLut() : null;
 	}
 
 	/**
-	 * Shows a source with one of Fiji's LUTs, or with its colour if
+	 * Shows a source with one of Fiji's LUTs, or with its color if
 	 * {@code name} is null or there is no such LUT. May be called from any
 	 * thread.
 	 *
@@ -805,7 +805,7 @@ public class MarsViewerFX extends BorderPane {
 			.image);
 
 		// Same as BufferedImageOverlayRenderer: a lower resolution result is
-		// scaled up (nearest neighbour) to fill the canvas.
+		// scaled up (nearest neighbor) to fill the canvas.
 		final double drawWidth = Math.max(canvasWidth, (int) (w / scaleFactor +
 			0.5));
 		final double drawHeight = Math.max(canvasHeight, (int) (h / scaleFactor +

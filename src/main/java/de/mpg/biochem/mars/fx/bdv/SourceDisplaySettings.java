@@ -39,7 +39,7 @@ import de.mpg.biochem.mars.molecule.AbstractJsonConvertibleRecord;
 import net.imglib2.type.numeric.ARGBType;
 
 /**
- * Display settings (colour, LUT and display range) of one source, saved by source
+ * Display settings (color, LUT and display range) of one source, saved by source
  * name in the rover file. Used by {@link MarsBdvFrame} and the JavaFX image
  * viewer.
  */
@@ -48,7 +48,7 @@ public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 	public String name;
 	public int color;
 	public double min, max;
-	/** LUT used instead of the colour, or null. Only in the JavaFX viewer. */
+	/** LUT used instead of the color, or null. Only in the JavaFX viewer. */
 	public String lut;
 	/** Ends of the range slider, or null. Only in the JavaFX viewer. */
 	public Double sliderMin, sliderMax;
@@ -78,7 +78,7 @@ public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 			filter.equals(other.filter);
 	}
 
-	/** Applies the colour and display range to a converter setup. */
+	/** Applies the color and display range to a converter setup. */
 	public void applyTo(ConverterSetup converterSetup) {
 		converterSetup.setColor(new ARGBType(color));
 		converterSetup.setDisplayRange(min, max);

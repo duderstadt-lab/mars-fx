@@ -84,7 +84,7 @@ import javafx.util.StringConverter;
  * Settings for a {@link MarsViewerFX}, the JavaFX counterpart of the
  * BigDataViewer window's cards, in collapsible sections:
  * <ul>
- * <li>Sources: visibility and colour of each source, and the LUT and display
+ * <li>Sources: visibility and color of each source, and the LUT and display
  * range of the selected source with its slider bounds.</li>
  * <li>Processing: a filter for each source or for all of them.</li>
  * <li>Display: interpolation, timepoint, full view, auto contrast and render
@@ -95,7 +95,7 @@ import javafx.util.StringConverter;
  */
 public class MarsViewerSidePanel extends BorderPane {
 
-	private static final String NO_LUT = "None (use colour)";
+	private static final String NO_LUT = "None (use color)";
 
 	private final MarsViewerFX viewer;
 	private final List<TitledPane> sections = new ArrayList<>();
@@ -250,7 +250,7 @@ public class MarsViewerSidePanel extends BorderPane {
 	}
 
 	/**
-	 * One source: visibility, colour and name, with a preview of its LUT if it
+	 * One source: visibility, color and name, with a preview of its LUT if it
 	 * has one. Click to edit its LUT and range.
 	 */
 	private final class SourceRow {
@@ -276,7 +276,7 @@ public class MarsViewerSidePanel extends BorderPane {
 			color.getStyleClass().add("button");
 			color.setStyle("-fx-color-label-visible: false;");
 			color.setTooltip(new Tooltip(
-				"Colour. Picking one replaces the source's LUT."));
+				"Color. Picking one replaces the source's LUT."));
 			color.setDisable(setup == null || !setup.supportsColor());
 			color.valueProperty().addListener((ob, o, n) -> {
 				if (syncing || n == null || setup == null) return;
@@ -306,7 +306,7 @@ public class MarsViewerSidePanel extends BorderPane {
 			updateLut();
 		}
 
-		/** Shows the LUT next to the colour, which is dimmed meanwhile. */
+		/** Shows the LUT next to the color, which is dimmed meanwhile. */
 		void updateLut() {
 			final LutColorConverter.Lut lut = viewer.getLut(soc);
 			lutPreview.setVisible(lut != null);
@@ -353,7 +353,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		lutComboBox.setMaxWidth(Double.MAX_VALUE);
 		lutComboBox.setMinWidth(60);
 		lutComboBox.setTooltip(new Tooltip(
-			"Show the source with one of Fiji's lookup tables instead of a colour"));
+			"Show the source with one of Fiji's lookup tables instead of a color"));
 		lutComboBox.valueProperty().addListener((ob, o, n) -> {
 			if (syncingLut || selected == null || n == null || n.isEmpty()) return;
 			viewer.setLut(selected, NO_LUT.equals(n) ? null : n);
@@ -649,7 +649,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		linearButton.setToggleGroup(interpolationGroup);
 		bicubicButton.setToggleGroup(interpolationGroup);
 		noneButton.setTooltip(new Tooltip(
-			"Show the pixels as they are (nearest neighbour). Press I to switch."));
+			"Show the pixels as they are (nearest neighbor). Press I to switch."));
 		linearButton.setTooltip(new Tooltip(
 			"BigDataViewer's linear interpolation along X, Y and Z (trilinear). Images with a single plane have nothing to blend in Z. Press I to switch."));
 		bicubicButton.setTooltip(new Tooltip(

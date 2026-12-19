@@ -1061,7 +1061,7 @@ public class DatasetExplorerWindow {
         if (currentLocalIndexer != null) currentLocalIndexer.cancel();
         indexing = false;
         setIndexingUi(false);
-        setStatus("Indexing cancelled.");
+        setStatus("Indexing canceled.");
     }
 
     // -----------------------------------------------------------------

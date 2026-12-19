@@ -198,7 +198,7 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 	 * exactly as {@code BdvFunctions.show(Source, ...)} does, so a viewer built
 	 * on these renders like a BigDataViewer window. Converters of real valued
 	 * sources are {@link LutColorConverter}s, so a LUT can be used instead of a
-	 * colour.
+	 * color.
 	 *
 	 * @param source the source.
 	 * @param setupId setup id for the {@link ConverterSetup}.

@@ -44,7 +44,7 @@ import bdv.viewer.Source;
 
 /**
  * Adds bicubic interpolation to a source. BigDataViewer only knows nearest
- * neighbour and linear interpolation, so while bicubic is switched on it is
+ * neighbor and linear interpolation, so while bicubic is switched on it is
  * used in place of linear. Everything else is left to the wrapped source.
  *
  * @param <T> pixel type.

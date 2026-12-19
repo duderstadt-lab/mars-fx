@@ -64,10 +64,10 @@ public final class FijiLuts {
 	}
 
 	/**
-	 * Loads a LUT as opaque ARGB colours, from the lowest to the highest value.
+	 * Loads a LUT as opaque ARGB colors, from the lowest to the highest value.
 	 *
 	 * @param name a LUT name from {@link #names()}.
-	 * @return the colours, or null if there is no LUT with this name.
+	 * @return the colors, or null if there is no LUT with this name.
 	 */
 	public static int[] load(final String name) {
 		if (name == null || name.isEmpty()) return null;

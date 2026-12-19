@@ -63,7 +63,7 @@ class ObjectSection extends MoleculeOverlaySection<Map<Integer, PeakShape>> {
 		thickness = numberField("thickness", 2, this::repaint);
 		if (perMolecule) grid.addRow(0, show, all);
 		else wideRow(grid, show);
-		row(grid, "Colour", color);
+		row(grid, "Color", color);
 		row(grid, "Thickness", thickness);
 	}
 

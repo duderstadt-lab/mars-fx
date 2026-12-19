@@ -34,10 +34,10 @@ import net.imglib2.type.numeric.ARGBType;
 import net.imglib2.type.numeric.RealType;
 
 /**
- * A BigDataViewer colour converter that can also use a lookup table. Without a
+ * A BigDataViewer color converter that can also use a lookup table. Without a
  * LUT, conversion is left to the wrapped BDV converter, so the result is
  * identical to BigDataViewer's. With a LUT, the display range is mapped onto
- * the LUT's colours. The colour is kept while a LUT is used.
+ * the LUT's colors. The color is kept while a LUT is used.
  *
  * @param <R> pixel type.
  */
@@ -45,7 +45,7 @@ public class LutColorConverter<R extends RealType<?>> implements
 	RealARGBColorConverter<R>
 {
 
-	/** A named LUT: opaque ARGB colours from the lowest to the highest value. */
+	/** A named LUT: opaque ARGB colors from the lowest to the highest value. */
 	public static final class Lut {
 
 		public final String name;
@@ -70,12 +70,12 @@ public class LutColorConverter<R extends RealType<?>> implements
 		updateScale();
 	}
 
-	/** The LUT, or null if the colour is used. */
+	/** The LUT, or null if the color is used. */
 	public Lut getLut() {
 		return lut;
 	}
 
-	/** Uses a LUT, or the colour if {@code lut} is null. */
+	/** Uses a LUT, or the color if {@code lut} is null. */
 	public void setLut(final Lut lut) {
 		this.lut = lut;
 		updateScale();

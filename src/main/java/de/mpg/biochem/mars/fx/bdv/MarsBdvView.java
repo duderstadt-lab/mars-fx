@@ -77,7 +77,7 @@ public interface MarsBdvView {
 	 *
 	 * @param initial the region to start with, in global coordinates.
 	 * @param range the selection is kept inside this region.
-	 * @return the region, or null if the user cancelled.
+	 * @return the region, or null if the user canceled.
 	 */
 	Interval selectRegion(Interval initial, Interval range);
 }

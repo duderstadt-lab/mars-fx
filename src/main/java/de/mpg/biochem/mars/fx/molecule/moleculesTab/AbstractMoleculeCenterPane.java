@@ -78,7 +78,7 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 	protected P plotPane;
 	protected MoleculeDashboard<M> moleculeDashboardPane;
 	protected KymographPane kymographPane;
-	// Shows the Bdv sources of the molecule's record, centred on the molecule.
+	// Shows the Bdv sources of the molecule's record, centered on the molecule.
 	protected MarsImagePane imagePane;
 
 	protected Set<List<String>> segmentTableNames;

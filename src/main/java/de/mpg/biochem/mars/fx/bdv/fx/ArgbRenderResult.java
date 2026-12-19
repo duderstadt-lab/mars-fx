@@ -106,7 +106,7 @@ public class ArgbRenderResult implements RenderResult {
 	 * Copies {@code patch} into the {@code interval} of this result. Same
 	 * mapping as {@code BufferedImageRenderResult.patch}: a patch pixel (x, y)
 	 * lands at (s * x + ox, s * y + oy) with s the ratio of the scale factors,
-	 * using nearest-neighbour sampling.
+	 * using nearest-neighbor sampling.
 	 */
 	@Override
 	public void patch(final RenderResult patch, final Interval interval,

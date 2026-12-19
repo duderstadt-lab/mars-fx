@@ -84,7 +84,7 @@ public abstract class MarsBdvOverlay extends BdvOverlay {
 		}
 	}
 
-	/** The colour set in the BigDataViewer window, or a default. */
+	/** The color set in the BigDataViewer window, or a default. */
 	protected Color getColor() {
 		if (viewerTransform != null) return DEFAULT_COLOR;
 		int alpha = (int) info.getDisplayRangeMax();

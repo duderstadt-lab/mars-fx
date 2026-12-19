@@ -120,7 +120,7 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		all = checkBox("all", "All molecules", false, this::refresh);
 		all.setTooltip(new Tooltip("Show all molecules of this record"));
 		rainbow = checkBox("rainbow", "Rainbow", false, this::refresh);
-		rainbow.setTooltip(new Tooltip("A different colour for each molecule"));
+		rainbow.setTooltip(new Tooltip("A different color for each molecule"));
 		color = colorPicker("color", MarsImagePane.OVERLAY_COLOR, this::repaint);
 		radius = numberField("radius", 5, this::repaint);
 		magnification = numberField("zoom", 10, pane::centerOnMolecule);
@@ -135,11 +135,11 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		grid.addRow(grid.getRowCount(), track, follow);
 		if (perMolecule) grid.addRow(grid.getRowCount(), all, rainbow);
 		else wideRow(grid, rainbow);
-		row(grid, "Colour", color);
+		row(grid, "Color", color);
 		row(grid, "Radius", radius);
 		if (perMolecule) {
 			row(grid, "Scale factor", magnification);
-			final Button center = new Button("Centre on molecule");
+			final Button center = new Button("Center on molecule");
 			center.setOnAction(e -> pane.centerOnMolecule());
 			wideRow(grid, center);
 		}
@@ -273,7 +273,7 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 			location.uid = molecule.getUID();
 			location.x = position[0];
 			location.y = position[1];
-			// Always the same colour for the same molecule.
+			// Always the same color for the same molecule.
 			location.rainbow = Color.hsb(Math.floorMod(location.uid.hashCode() *
 				31L, 360), 0.85, 1);
 			final MarsTable rows = molecule.getTable();

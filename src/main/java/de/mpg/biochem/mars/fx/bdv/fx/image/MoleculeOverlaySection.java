@@ -72,7 +72,7 @@ abstract class MoleculeOverlaySection<T> extends ImageSection implements
 
 	protected abstract void draw(GraphicsContext gc, ViewPosition view, T item);
 
-	/** Sets colours and line widths for the items that follow. */
+	/** Sets colors and line widths for the items that follow. */
 	protected abstract void prepare(GraphicsContext gc, ViewPosition view);
 
 	@Override
