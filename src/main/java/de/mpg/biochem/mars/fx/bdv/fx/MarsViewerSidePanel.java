@@ -1,0 +1,575 @@
+/*-
+ * #%L
+ * JavaFX GUI for processing single-molecule TIRF and FMT data in the Structure and Dynamics of Molecular Machines research group.
+ * %%
+ * Copyright (C) 2018 - 2026 Karl Duderstadt
+ * %%
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ * 
+ * 1. Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ * 
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ * #L%
+ */
+
+package de.mpg.biochem.mars.fx.bdv.fx;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import net.imglib2.type.numeric.ARGBType;
+
+import org.controlsfx.control.RangeSlider;
+
+import bdv.tools.brightness.ConverterSetup;
+import bdv.util.Bounds;
+import bdv.viewer.ConverterSetupBounds;
+import bdv.viewer.Interpolation;
+import bdv.viewer.SourceAndConverter;
+import bdv.viewer.ViewerStateChange;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
+import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ColorPicker;
+import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Separator;
+import javafx.scene.control.Spinner;
+import javafx.scene.control.SpinnerValueFactory;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TitledPane;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+
+/**
+ * Settings for a {@link MarsViewerFX}, the JavaFX counterpart of the
+ * BigDataViewer window's cards, in collapsible sections:
+ * <ul>
+ * <li>Sources: visibility and colour of each source, and the display range of
+ * the selected source with its slider bounds.</li>
+ * <li>Display: interpolation, timepoint, full view, auto contrast and render
+ * options.</li>
+ * </ul>
+ * The controls follow changes made elsewhere, for example with the viewer's
+ * keyboard shortcuts.
+ */
+public class MarsViewerSidePanel extends BorderPane {
+
+	private static final double LOW_CUTOFF = 0.001;
+	private static final double HIGH_CUTOFF = 0.999;
+
+	private final MarsViewerFX viewer;
+	private final List<TitledPane> sections = new ArrayList<>();
+
+	// Sources
+	private final VBox sourceRows = new VBox(2);
+	private final List<SourceRow> rows = new ArrayList<>();
+	private SourceAndConverter<?> selected;
+
+	private final Label rangeTitle = new Label();
+	private final RangeSlider rangeSlider = new RangeSlider(0, 65535, 0, 65535);
+	private final TextField minField = numberField();
+	private final TextField maxField = numberField();
+	private final TextField lowBoundField = numberField();
+	private final TextField highBoundField = numberField();
+	private final VBox rangeEditor;
+	private boolean syncingRange = false;
+
+	// Display
+	private final ToggleButton nearestButton = new ToggleButton("Nearest");
+	private final ToggleButton linearButton = new ToggleButton("Linear");
+	private final Spinner<Integer> timeSpinner = new Spinner<>();
+	private final SpinnerValueFactory.IntegerSpinnerValueFactory timeFactory =
+		new SpinnerValueFactory.IntegerSpinnerValueFactory(0, 0, 0);
+	private boolean syncingDisplay = false;
+
+	public MarsViewerSidePanel(final MarsViewerFX viewer) {
+		this.viewer = viewer;
+
+		rangeEditor = buildRangeEditor();
+
+		final VBox sourcesBox = new VBox(6, sourceRows, new Separator(),
+			rangeEditor);
+		sourcesBox.setPadding(new Insets(4, 6, 6, 6));
+		addSection("Sources", sourcesBox);
+		addSection("Display", buildDisplaySection());
+
+		final VBox sectionsBox = new VBox();
+		sectionsBox.getChildren().addAll(sections);
+		final ScrollPane scrollPane = new ScrollPane(sectionsBox);
+		scrollPane.setFitToWidth(true);
+		scrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+		setCenter(scrollPane);
+		setMinWidth(220);
+		setPrefWidth(300);
+
+		viewer.state().changeListeners().add(this::viewerStateChanged);
+		viewer.getConverterSetups().listeners().add(
+			setup -> Platform.runLater(() -> setupChanged(setup)));
+
+		rebuildSourceRows();
+		updateDisplayControls();
+	}
+
+	/** The section titles and whether each is expanded. */
+	public List<TitledPane> getSections() {
+		return sections;
+	}
+
+	private void addSection(final String title, final Node content) {
+		final TitledPane pane = new TitledPane(title, content);
+		pane.setAnimated(false);
+		pane.setExpanded(true);
+		sections.add(pane);
+	}
+
+	// ---------------------------------------------------------------------
+	// Sources
+
+	private void rebuildSourceRows() {
+		rows.clear();
+		sourceRows.getChildren().clear();
+
+		final List<SourceAndConverter<?>> sources = viewer.state().getSources();
+		if (!sources.contains(selected)) selected = sources.isEmpty() ? null
+			: sources.get(0);
+
+		if (sources.isEmpty()) {
+			final Label none = new Label("No sources");
+			none.setStyle("-fx-opacity: 0.6;");
+			sourceRows.getChildren().add(none);
+		}
+		for (SourceAndConverter<?> soc : sources) {
+			final SourceRow row = new SourceRow(soc);
+			rows.add(row);
+			sourceRows.getChildren().add(row.box);
+		}
+		updateSelection();
+	}
+
+	private void select(final SourceAndConverter<?> soc) {
+		if (selected == soc) return;
+		selected = soc;
+		updateSelection();
+	}
+
+	private void updateSelection() {
+		for (SourceRow row : rows)
+			row.setSelected(row.soc == selected);
+		updateRangeEditor();
+	}
+
+	private ConverterSetup selectedSetup() {
+		return selected == null ? null : viewer.getConverterSetups()
+			.getConverterSetup(selected);
+	}
+
+	private void setupChanged(final ConverterSetup setup) {
+		for (SourceRow row : rows)
+			if (viewer.getConverterSetups().getConverterSetup(row.soc) == setup)
+				row.updateColor();
+		if (setup == selectedSetup()) updateRangeEditor();
+	}
+
+	/** One source: visibility, colour and name. Click to edit its range. */
+	private final class SourceRow {
+
+		final SourceAndConverter<?> soc;
+		final HBox box;
+		final CheckBox visible = new CheckBox();
+		final ColorPicker color = new ColorPicker();
+		boolean syncing = false;
+
+		SourceRow(final SourceAndConverter<?> soc) {
+			this.soc = soc;
+			final ConverterSetup setup = viewer.getConverterSetups()
+				.getConverterSetup(soc);
+
+			visible.setTooltip(new Tooltip("Show source"));
+			visible.setSelected(viewer.state().isSourceActive(soc));
+			visible.selectedProperty().addListener((ob, o, n) -> {
+				if (!syncing) viewer.state().setSourceActive(soc, n);
+			});
+
+			color.getStyleClass().add("button");
+			color.setStyle("-fx-color-label-visible: false;");
+			color.setTooltip(new Tooltip("Colour"));
+			color.setDisable(setup == null || !setup.supportsColor());
+			color.valueProperty().addListener((ob, o, n) -> {
+				if (syncing || n == null || setup == null) return;
+				setup.setColor(new ARGBType(ARGBType.rgba((int) Math.round(n
+					.getRed() * 255), (int) Math.round(n.getGreen() * 255), (int) Math
+						.round(n.getBlue() * 255), 255)));
+			});
+
+			final Label name = new Label(soc.getSpimSource().getName());
+			name.setMaxWidth(Double.MAX_VALUE);
+			HBox.setHgrow(name, Priority.ALWAYS);
+
+			box = new HBox(6, visible, color, name);
+			box.setAlignment(Pos.CENTER_LEFT);
+			box.setPadding(new Insets(2, 4, 2, 4));
+			box.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> select(soc));
+
+			updateColor();
+		}
+
+		void updateColor() {
+			final ConverterSetup setup = viewer.getConverterSetups()
+				.getConverterSetup(soc);
+			if (setup == null) return;
+			final int argb = setup.getColor().get();
+			syncing = true;
+			color.setValue(Color.rgb(ARGBType.red(argb), ARGBType.green(argb),
+				ARGBType.blue(argb)));
+			syncing = false;
+		}
+
+		void updateVisibility() {
+			syncing = true;
+			visible.setSelected(viewer.state().isSourceActive(soc));
+			syncing = false;
+		}
+
+		void setSelected(final boolean isSelected) {
+			box.setStyle(isSelected
+				? "-fx-background-color: -fx-selection-bar-non-focused; -fx-background-radius: 3;"
+				: "");
+		}
+	}
+
+	private VBox buildRangeEditor() {
+		rangeTitle.setStyle("-fx-font-weight: bold;");
+
+		rangeSlider.setMaxWidth(Double.MAX_VALUE);
+		final ChangeListener<Number> sliderListener = (ob, o, n) -> {
+			if (syncingRange) return;
+			final ConverterSetup setup = selectedSetup();
+			if (setup == null) return;
+			setup.setDisplayRange(rangeSlider.getLowValue(), rangeSlider
+				.getHighValue());
+		};
+		rangeSlider.lowValueProperty().addListener(sliderListener);
+		rangeSlider.highValueProperty().addListener(sliderListener);
+
+		minField.setOnAction(e -> applyRangeFields());
+		maxField.setOnAction(e -> applyRangeFields());
+		commitOnFocusLost(minField, this::applyRangeFields);
+		commitOnFocusLost(maxField, this::applyRangeFields);
+		lowBoundField.setOnAction(e -> applyBoundFields());
+		highBoundField.setOnAction(e -> applyBoundFields());
+		commitOnFocusLost(lowBoundField, this::applyBoundFields);
+		commitOnFocusLost(highBoundField, this::applyBoundFields);
+
+		final Button auto = new Button("Auto");
+		auto.setTooltip(new Tooltip(
+			"Set the range from the histogram of this source (0.1% saturated at each end)"));
+		auto.setOnAction(e -> autoContrastSelected());
+
+		final Button full = new Button("Full");
+		full.setTooltip(new Tooltip("Set the range to the slider bounds"));
+		full.setOnAction(e -> {
+			final ConverterSetup setup = selectedSetup();
+			if (setup == null) return;
+			final Bounds b = bounds().getBounds(setup);
+			setup.setDisplayRange(b.getMinBound(), b.getMaxBound());
+		});
+
+		final GridPane grid = new GridPane();
+		grid.setHgap(6);
+		grid.setVgap(4);
+		final ColumnConstraints labels = new ColumnConstraints();
+		labels.setMinWidth(Region.USE_PREF_SIZE);
+		final ColumnConstraints left = new ColumnConstraints();
+		left.setHgrow(Priority.ALWAYS);
+		final ColumnConstraints middle = new ColumnConstraints();
+		middle.setMinWidth(Region.USE_PREF_SIZE);
+		final ColumnConstraints right = new ColumnConstraints();
+		right.setHgrow(Priority.ALWAYS);
+		grid.getColumnConstraints().addAll(labels, left, middle, right);
+
+		grid.add(new Label("Min"), 0, 0);
+		grid.add(minField, 1, 0);
+		grid.add(new Label("Max"), 2, 0);
+		grid.add(maxField, 3, 0);
+
+		final Label boundsLabel = new Label("Slider");
+		boundsLabel.setTooltip(new Tooltip("Lowest and highest value of the slider"));
+		grid.add(boundsLabel, 0, 1);
+		grid.add(lowBoundField, 1, 1);
+		grid.add(new Label("to"), 2, 1);
+		grid.add(highBoundField, 3, 1);
+
+		final HBox buttons = new HBox(6, auto, full);
+		buttons.setAlignment(Pos.CENTER_RIGHT);
+
+		return new VBox(6, rangeTitle, rangeSlider, grid, buttons);
+	}
+
+	private void updateRangeEditor() {
+		final ConverterSetup setup = selectedSetup();
+		rangeEditor.setDisable(setup == null);
+		if (setup == null) {
+			rangeTitle.setText("Display range");
+			return;
+		}
+		rangeTitle.setText("Display range · " + selected.getSpimSource()
+			.getName());
+
+		final Bounds b = bounds().getBounds(setup);
+		final double low = Math.min(b.getMinBound(), setup.getDisplayRangeMin());
+		final double high = Math.max(Math.max(b.getMaxBound(), setup
+			.getDisplayRangeMax()), low + 1e-9);
+
+		syncingRange = true;
+		try {
+			// Widen first so the values are never clamped on the way.
+			rangeSlider.setMin(Math.min(low, rangeSlider.getMin()));
+			rangeSlider.setMax(Math.max(high, rangeSlider.getMax()));
+			setSliderValues(setup.getDisplayRangeMin(), setup.getDisplayRangeMax());
+			rangeSlider.setMin(low);
+			rangeSlider.setMax(high);
+			setSliderValues(setup.getDisplayRangeMin(), setup.getDisplayRangeMax());
+
+			setIfNotEditing(minField, setup.getDisplayRangeMin());
+			setIfNotEditing(maxField, setup.getDisplayRangeMax());
+			setIfNotEditing(lowBoundField, low);
+			setIfNotEditing(highBoundField, high);
+		}
+		finally {
+			syncingRange = false;
+		}
+	}
+
+	private void setSliderValues(final double low, final double high) {
+		if (low > rangeSlider.getHighValue()) {
+			rangeSlider.setHighValue(high);
+			rangeSlider.setLowValue(low);
+		}
+		else {
+			rangeSlider.setLowValue(low);
+			rangeSlider.setHighValue(high);
+		}
+	}
+
+	private void applyRangeFields() {
+		if (syncingRange) return;
+		final ConverterSetup setup = selectedSetup();
+		if (setup == null) return;
+		final double min = parse(minField, setup.getDisplayRangeMin());
+		final double max = parse(maxField, setup.getDisplayRangeMax());
+		if (max <= min) {
+			updateRangeEditor();
+			return;
+		}
+		// Typed values outside the slider widen it, as in BigDataViewer.
+		final Bounds b = bounds().getBounds(setup);
+		if (min < b.getMinBound() || max > b.getMaxBound()) bounds().setBounds(
+			setup, new Bounds(Math.min(min, b.getMinBound()), Math.max(max, b
+				.getMaxBound())));
+		setup.setDisplayRange(min, max);
+		updateRangeEditor();
+	}
+
+	private void applyBoundFields() {
+		if (syncingRange) return;
+		final ConverterSetup setup = selectedSetup();
+		if (setup == null) return;
+		final Bounds b = bounds().getBounds(setup);
+		final double low = parse(lowBoundField, b.getMinBound());
+		final double high = parse(highBoundField, b.getMaxBound());
+		if (high <= low) {
+			updateRangeEditor();
+			return;
+		}
+		bounds().setBounds(setup, new Bounds(low, high));
+		// Keep the display range inside the new bounds.
+		final double min = Math.max(low, Math.min(high, setup
+			.getDisplayRangeMin()));
+		final double max = Math.max(min, Math.min(high, setup
+			.getDisplayRangeMax()));
+		if (min != setup.getDisplayRangeMin() || max != setup.getDisplayRangeMax())
+			setup.setDisplayRange(min, max);
+		updateRangeEditor();
+	}
+
+	private void autoContrastSelected() {
+		final ConverterSetup setup = selectedSetup();
+		if (setup == null) return;
+		final Bounds range = MarsBdvFrame.estimateSourceRange(selected
+			.getSpimSource(), viewer.state().getCurrentTimepoint(), LOW_CUTOFF,
+			HIGH_CUTOFF);
+		setup.setDisplayRange(range.getMinBound(), range.getMaxBound());
+	}
+
+	private ConverterSetupBounds bounds() {
+		return viewer.getConverterSetups().getBounds();
+	}
+
+	// ---------------------------------------------------------------------
+	// Display
+
+	private Node buildDisplaySection() {
+		final ToggleGroup interpolationGroup = new ToggleGroup();
+		nearestButton.setToggleGroup(interpolationGroup);
+		linearButton.setToggleGroup(interpolationGroup);
+		nearestButton.setTooltip(new Tooltip("Nearest-neighbour interpolation (I)"));
+		linearButton.setTooltip(new Tooltip("Linear interpolation (I)"));
+		interpolationGroup.selectedToggleProperty().addListener((ob, o, n) -> {
+			if (n == null) {
+				o.setSelected(true);
+				return;
+			}
+			if (syncingDisplay) return;
+			viewer.state().setInterpolation(n == linearButton
+				? Interpolation.NLINEAR : Interpolation.NEARESTNEIGHBOR);
+		});
+		final HBox interpolationBox = new HBox(nearestButton, linearButton);
+
+		timeSpinner.setValueFactory(timeFactory);
+		timeSpinner.setEditable(true);
+		timeSpinner.setPrefWidth(110);
+		timeSpinner.setTooltip(new Tooltip("Timepoint (M next, N previous)"));
+		timeFactory.valueProperty().addListener((ob, o, n) -> {
+			if (syncingDisplay || n == null) return;
+			viewer.state().setCurrentTimepoint(n);
+		});
+		commitOnFocusLost(timeSpinner.getEditor(), timeSpinner::commitValue);
+
+		final Button fullView = new Button("Full view");
+		fullView.setTooltip(new Tooltip("Show the whole image"));
+		fullView.setOnAction(e -> viewer.setFullView());
+
+		final Button autoContrast = new Button("Auto contrast");
+		autoContrast.setTooltip(new Tooltip(
+			"Set the range of all sources from the histogram of the first source, as when the image opens"));
+		autoContrast.setOnAction(e -> viewer.initBrightness());
+
+		final CheckBox physicalPixels = new CheckBox("Render at screen resolution");
+		physicalPixels.setTooltip(new Tooltip(
+			"On HiDPI screens, render every physical pixel. Sharper, but about four times slower."));
+		physicalPixels.setSelected(viewer.isRenderAtPhysicalPixels());
+		physicalPixels.selectedProperty().addListener((ob, o, n) -> viewer
+			.setRenderAtPhysicalPixels(n));
+
+		final CheckBox renderStats = new CheckBox("Show render timing");
+		renderStats.setSelected(viewer.isShowRenderStats());
+		renderStats.selectedProperty().addListener((ob, o, n) -> viewer
+			.setShowRenderStats(n));
+
+		final GridPane grid = new GridPane();
+		grid.setHgap(8);
+		grid.setVgap(6);
+		grid.setPadding(new Insets(4, 6, 6, 6));
+		final ColumnConstraints labels = new ColumnConstraints();
+		labels.setMinWidth(Region.USE_PREF_SIZE);
+		grid.getColumnConstraints().add(labels);
+		grid.add(new Label("Interpolation"), 0, 0);
+		grid.add(interpolationBox, 1, 0);
+		grid.add(new Label("Timepoint"), 0, 1);
+		grid.add(timeSpinner, 1, 1);
+		grid.add(new HBox(6, fullView, autoContrast), 0, 2, 2, 1);
+		grid.add(physicalPixels, 0, 3, 2, 1);
+		grid.add(renderStats, 0, 4, 2, 1);
+		return grid;
+	}
+
+	private void updateDisplayControls() {
+		syncingDisplay = true;
+		try {
+			(viewer.state().getInterpolation() == Interpolation.NLINEAR
+				? linearButton : nearestButton).setSelected(true);
+			timeFactory.setMax(Math.max(0, viewer.state().getNumTimepoints() - 1));
+			timeFactory.setValue(viewer.state().getCurrentTimepoint());
+		}
+		finally {
+			syncingDisplay = false;
+		}
+	}
+
+	// ---------------------------------------------------------------------
+
+	private void viewerStateChanged(final ViewerStateChange change) {
+		switch (change) {
+			case NUM_SOURCES_CHANGED:
+				Platform.runLater(this::rebuildSourceRows);
+				break;
+			case VISIBILITY_CHANGED:
+				Platform.runLater(() -> rows.forEach(SourceRow::updateVisibility));
+				break;
+			case INTERPOLATION_CHANGED:
+			case CURRENT_TIMEPOINT_CHANGED:
+			case NUM_TIMEPOINTS_CHANGED:
+				Platform.runLater(this::updateDisplayControls);
+				break;
+			default:
+				break;
+		}
+	}
+
+	private static TextField numberField() {
+		final TextField field = new TextField();
+		field.setPrefColumnCount(6);
+		field.setMinWidth(50);
+		return field;
+	}
+
+	private static void commitOnFocusLost(final TextField field,
+		final Runnable commit)
+	{
+		field.focusedProperty().addListener((ob, o, focused) -> {
+			if (!focused) commit.run();
+		});
+	}
+
+	private static void setIfNotEditing(final TextField field,
+		final double value)
+	{
+		if (!field.isFocused()) field.setText(format(value));
+	}
+
+	private static double parse(final TextField field, final double fallback) {
+		try {
+			return Double.parseDouble(field.getText().trim());
+		}
+		catch (NumberFormatException e) {
+			return fallback;
+		}
+	}
+
+	static String format(final double value) {
+		if (value == Math.rint(value) && Math.abs(value) < 1e15) return String
+			.valueOf((long) value);
+		return String.format("%.4g", value);
+	}
+}

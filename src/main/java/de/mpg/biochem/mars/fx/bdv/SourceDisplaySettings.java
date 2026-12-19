@@ -76,10 +76,10 @@ public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 			color), jParser -> color = jParser.getIntValue());
 
 		setJsonField("min", jGenerator -> jGenerator.writeNumberField("min", min),
-			jParser -> min = jParser.getIntValue());
+			jParser -> min = jParser.getDoubleValue());
 
 		setJsonField("max", jGenerator -> jGenerator.writeNumberField("max", max),
-			jParser -> max = jParser.getIntValue());
+			jParser -> max = jParser.getDoubleValue());
 
 	}
 }

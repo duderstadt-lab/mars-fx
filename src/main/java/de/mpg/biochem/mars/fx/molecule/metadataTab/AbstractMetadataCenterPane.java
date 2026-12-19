@@ -31,6 +31,8 @@ package de.mpg.biochem.mars.fx.molecule.metadataTab;
 
 import java.io.IOException;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -40,8 +42,14 @@ import org.scijava.plugin.Parameter;
 
 import org.kordamp.ikonli.material.Material;
 
+import com.fasterxml.jackson.core.JsonToken;
+
+import bdv.tools.brightness.ConverterSetup;
+import bdv.viewer.SourceAndConverter;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
+import de.mpg.biochem.mars.fx.bdv.SourceDisplaySettings;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
+import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFXPane;
 import de.mpg.biochem.mars.fx.editor.LogPane;
 import de.mpg.biochem.mars.fx.event.InitializeMoleculeArchiveEvent;
 import de.mpg.biochem.mars.fx.event.MetadataEvent;
@@ -82,7 +90,12 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 	// sources. The viewer and its threads are created the first time the tab
 	// is selected.
 	protected Tab imageTab;
+	protected MarsViewerFXPane imageViewerPane;
 	protected MarsViewerFX imageViewer;
+	// Colour and display range by source name, saved in the rover file.
+	protected final Map<String, SourceDisplaySettings> imageDisplaySettings =
+		new LinkedHashMap<>();
+	protected boolean imageSidePanelVisible = true;
 	protected MarsBdvSources<?> imageSources;
 	protected ExecutorService imageLoader;
 	protected final AtomicLong imageLoadGeneration = new AtomicLong();
@@ -213,11 +226,17 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		if (marsMetadata == null && imageViewer == null) return;
 
 		if (imageViewer == null) {
-			imageViewer = new MarsViewerFX();
-			imageViewer.setShowRenderStats(true);
+			imageViewerPane = new MarsViewerFXPane();
+			imageViewerPane.setSidePanelVisible(imageSidePanelVisible);
+			imageViewerPane.sidePanelVisibleProperty().addListener((ob, o,
+				visible) -> imageSidePanelVisible = visible);
+			imageViewer = imageViewerPane.getViewer();
+			imageViewer.setShowRenderStats(false);
 			imageViewer.setRendering(imageTab.isSelected());
-			imageTab.setContent(imageViewer);
+			imageTab.setContent(imageViewerPane);
 		}
+		// Keep the settings of the record shown so far.
+		captureImageDisplaySettings();
 		if (imageSources == null) imageSources = new MarsBdvSources(true);
 		if (imageLoader == null) imageLoader = Executors.newSingleThreadExecutor(
 			r -> {
@@ -259,6 +278,7 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 			viewer.setSources((java.util.List) sources.getViewSources(meta
 				.getUID()), sources.getNumTimePoints(meta.getUID()));
 			viewer.initBrightness();
+			applyImageDisplaySettings(viewer);
 			viewer.setFullView();
 			viewer.setMessage(null);
 		});
@@ -272,11 +292,16 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 	protected void resetImageViewer(boolean dispose) {
 		imageLoadGeneration.incrementAndGet();
 		if (imageViewer != null) {
-			imageViewer.clearSources();
 			if (dispose) {
+				captureImageDisplaySettings();
 				imageViewer.dispose();
 				imageViewer = null;
+				imageViewerPane = null;
 				imageTab.setContent(null);
+			}
+			else {
+				captureImageDisplaySettings();
+				imageViewer.clearSources();
 			}
 		}
 		if (imageSources != null) {
@@ -288,6 +313,29 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		if (dispose && imageLoader != null) {
 			imageLoader.shutdown();
 			imageLoader = null;
+		}
+	}
+
+	/** Stores the colour and display range of the sources shown. */
+	protected void captureImageDisplaySettings() {
+		if (imageViewer == null) return;
+		for (SourceAndConverter<?> soc : imageViewer.state().getSources()) {
+			ConverterSetup setup = imageViewer.getConverterSetups()
+				.getConverterSetup(soc);
+			if (setup == null) continue;
+			String name = soc.getSpimSource().getName();
+			imageDisplaySettings.put(name, new SourceDisplaySettings(name, setup));
+		}
+	}
+
+	/** Restores saved colours and display ranges by source name. */
+	protected void applyImageDisplaySettings(MarsViewerFX viewer) {
+		for (SourceAndConverter<?> soc : viewer.state().getSources()) {
+			SourceDisplaySettings settings = imageDisplaySettings.get(soc
+				.getSpimSource().getName());
+			ConverterSetup setup = viewer.getConverterSetups().getConverterSetup(
+				soc);
+			if (settings != null && setup != null) settings.applyTo(setup);
 		}
 	}
 
@@ -303,6 +351,34 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 			jGenerator.writeFieldName("marsMetadataDashboard");
 			marsMetadataDashboardPane.toJSON(jGenerator);
 		}, jParser -> marsMetadataDashboardPane.fromJSON(jParser));
+
+		setJsonField("imageViewer", jGenerator -> {
+			captureImageDisplaySettings();
+			jGenerator.writeObjectFieldStart("imageViewer");
+			jGenerator.writeBooleanField("sidePanel", imageSidePanelVisible);
+			jGenerator.writeArrayFieldStart("sources");
+			for (SourceDisplaySettings settings : imageDisplaySettings.values())
+				settings.toJSON(jGenerator);
+			jGenerator.writeEndArray();
+			jGenerator.writeEndObject();
+		}, jParser -> {
+			while (jParser.nextToken() != JsonToken.END_OBJECT) {
+				String field = jParser.getCurrentName();
+				jParser.nextToken();
+				if ("sidePanel".equals(field)) {
+					imageSidePanelVisible = jParser.getBooleanValue();
+					if (imageViewerPane != null) imageViewerPane.setSidePanelVisible(
+						imageSidePanelVisible);
+				}
+				else if ("sources".equals(field)) {
+					while (jParser.nextToken() != JsonToken.END_ARRAY) {
+						SourceDisplaySettings settings = new SourceDisplaySettings(jParser);
+						imageDisplaySettings.put(settings.name, settings);
+					}
+				}
+				else jParser.skipChildren();
+			}
+		});
 
 		/*
 		 * 

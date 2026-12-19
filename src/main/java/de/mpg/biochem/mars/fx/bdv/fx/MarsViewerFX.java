@@ -71,6 +71,7 @@ import de.mpg.biochem.mars.fx.util.ActionUtils;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Slider;
@@ -402,6 +403,15 @@ public class MarsViewerFX extends BorderPane {
 	/** Shows or hides the render timing readout in the top left corner. */
 	public void setShowRenderStats(final boolean show) {
 		statsLabel.setVisible(show);
+	}
+
+	public boolean isShowRenderStats() {
+		return statsLabel.isVisible();
+	}
+
+	/** Adds a control to the end of the bottom bar. */
+	public void addToolBarNode(final Node node) {
+		timeBar.getChildren().add(node);
 	}
 
 	public void requestRepaint() {
