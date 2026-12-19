@@ -43,6 +43,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -92,7 +93,8 @@ import javafx.scene.paint.Color;
  */
 public class MarsImagePane extends BorderPane implements MarsBdvView {
 
-	static final Color OVERLAY_COLOR = Color.rgb(255, 204, 0);
+	/** Initial color of overlays. */
+	public static final Color OVERLAY_COLOR = Color.rgb(255, 204, 0);
 
 	private final Context context;
 	private final boolean moleculeView;
@@ -101,6 +103,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	private MarsViewerFX viewer;
 	private final List<ImageSection> sections = new ArrayList<>();
 	private LocationSection locationSection;
+	private Function<MarsImagePane, List<ImageSection>> sectionFactory =
+		pane -> Collections.emptyList();
 	private boolean rendering = false;
 
 	private volatile Archive archive;
@@ -147,6 +151,17 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	public void shareSourceSettings(final MarsImagePane other) {
 		sourceSettings = other.sourceSettings;
 		sourceSettings.addListener(this::sourceSettingsChanged);
+	}
+
+	/**
+	 * Sets what makes the sections to show besides those of Mars. It is called
+	 * each time the viewer is created, so after the archive is set. Must be
+	 * called before anything is shown.
+	 */
+	public void setSectionFactory(
+		final Function<MarsImagePane, List<ImageSection>> sectionFactory)
+	{
+		this.sectionFactory = Objects.requireNonNull(sectionFactory);
 	}
 
 	// ---------------------------------------------------------------------
@@ -313,9 +328,10 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	double[] getMoleculePosition() {
 		if (!moleculeView || !loaded.get() || molecule == null ||
 			locationSection == null) return null;
-		final double[] position = locationSection.getPosition(molecule);
-		return position == null && archive.isDna() ? DnaSection.getCenter(molecule)
-			: position;
+		double[] position = locationSection.getPosition(molecule);
+		for (ImageSection section : sections)
+			if (position == null) position = section.getPosition(molecule);
+		return position;
 	}
 
 	// ---------------------------------------------------------------------
@@ -342,13 +358,14 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 				storeSourceSettings(true);
 		});
 
-		final ToolsSection tools = new ToolsSection(this);
-		locationSection = new LocationSection(this, moleculeView && !archive
-			.isDna() && !archive.isObject());
 		if (archive.isObject()) sections.add(new ObjectSection(this));
 		if (archive.isDna()) sections.add(new DnaSection(this));
+		sections.addAll(sectionFactory.apply(this));
+		// Circle molecules that are not shown in another way.
+		locationSection = new LocationSection(this, moleculeView && sections
+			.isEmpty());
 		sections.add(locationSection);
-		sections.add(tools);
+		sections.add(new ToolsSection(this, new ArrayList<>(sections)));
 		for (ImageSection section : sections) {
 			section.setSettings(sectionSettings.get(section.getTitle()));
 			section.install();
@@ -404,34 +421,35 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	// ---------------------------------------------------------------------
 	// For the sections
 
-	MarsViewerFX getViewer() {
+	/** The viewer. Set whenever there are sections. */
+	public MarsViewerFX getViewer() {
 		return viewer;
 	}
 
-	Context getContext() {
+	public Context getContext() {
 		return context;
 	}
 
 	/** The archive, or null if it was closed. */
-	Archive getArchive() {
+	public Archive getArchive() {
 		return archive;
 	}
 
-	boolean isMoleculeView() {
+	public boolean isMoleculeView() {
 		return moleculeView;
 	}
 
 	/** True while sources are shown. */
-	ReadOnlyBooleanProperty loadedProperty() {
+	public ReadOnlyBooleanProperty loadedProperty() {
 		return loaded.getReadOnlyProperty();
 	}
 
-	ReadOnlyBooleanProperty moleculeSelectedProperty() {
+	public ReadOnlyBooleanProperty moleculeSelectedProperty() {
 		return moleculeSelected.getReadOnlyProperty();
 	}
 
 	/** Runs a task in the background and its result on the JavaFX thread. */
-	<R> void runInBackground(final Supplier<R> task, final Consumer<R> done) {
+	public <R> void runInBackground(final Supplier<R> task, final Consumer<R> done) {
 		if (background == null) background = newExecutor("Mars image overlays");
 		background.submit(() -> {
 			try {
@@ -664,7 +682,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	// ---------------------------------------------------------------------
 
 	/** The archive shown, with what the sections need to know about it. */
-	static final class Archive {
+	public static final class Archive {
 
 		private final MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive;
 
@@ -674,7 +692,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 			this.archive = Objects.requireNonNull(archive);
 		}
 
-		MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>>
+		public
+			MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>>
 			get()
 		{
 			return archive;
@@ -693,15 +712,15 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		}
 
 		/** Names of all table columns or of all parameters. */
-		Collection<String> getNames(final boolean columns) {
+		public Collection<String> getNames(final boolean columns) {
 			final Collection<String> names = columns ? archive.properties()
 				.getColumnSet() : archive.properties().getParameterSet();
 			return names == null ? Collections.emptySet() : new ArrayList<>(names);
 		}
 
 		/** Visits the molecules of a record until {@code canceled} is true. */
-		void forEachMolecule(final String metaUID, final BooleanSupplier canceled,
-			final Consumer<Molecule> visitor)
+		public void forEachMolecule(final String metaUID,
+			final BooleanSupplier canceled, final Consumer<Molecule> visitor)
 		{
 			for (String uid : new ArrayList<>(archive.getMoleculeUIDs())) {
 				if (canceled.getAsBoolean()) return;

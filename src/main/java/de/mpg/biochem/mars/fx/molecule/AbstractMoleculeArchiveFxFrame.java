@@ -45,6 +45,7 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.*;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -76,6 +77,8 @@ import bdv.util.BdvHandle;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.ViewerTransformSyncStarter;
 import de.mpg.biochem.mars.fx.bdv.ViewerTransformSyncStopper;
+import de.mpg.biochem.mars.fx.bdv.fx.image.ImageSection;
+import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.event.DashboardChangedEvent;
 import de.mpg.biochem.mars.fx.event.AddDocumentEvent;
 import de.mpg.biochem.mars.fx.event.DocumentChangedEvent;
@@ -438,6 +441,11 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		if (moleculesTab.getImagePane() != null && imageMetadataTab
 			.getImagePane() != null) moleculesTab.getImagePane().shareSourceSettings(
 				imageMetadataTab.getImagePane());
+
+		if (imageMetadataTab.getImagePane() != null) imageMetadataTab.getImagePane()
+			.setSectionFactory(this::createImageSections);
+		if (moleculesTab.getImagePane() != null) moleculesTab.getImagePane()
+			.setSectionFactory(this::createImageSections);
 
 		commentsTab = new CommentsTab(context);
 		tabSet.add(commentsTab);
@@ -1316,6 +1324,17 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 	}
 
 	public abstract M createMoleculesTab(final Context context);
+
+	/**
+	 * Override to add sections, with their overlays and tools, to the Image tabs
+	 * of the metadata records and the molecules.
+	 *
+	 * @param pane the Image tab, see {@link MarsImagePane#isMoleculeView()}.
+	 * @return new sections for this tab.
+	 */
+	protected List<ImageSection> createImageSections(final MarsImagePane pane) {
+		return Collections.emptyList();
+	}
 	
 	public M getMoleculesTab() {
 		return moleculesTab;

@@ -40,8 +40,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
 
 /**
- * Lines along DNA molecules. The counterpart of the overlay of the DNA-Overlay
- * card.
+ * Lines along DNA molecules.
  */
 class DnaSection extends MoleculeOverlaySection<DNASegment> {
 
@@ -65,7 +64,7 @@ class DnaSection extends MoleculeOverlaySection<DNASegment> {
 	}
 
 	@Override
-	Node getNode() {
+	protected Node getNode() {
 		return grid;
 	}
 
@@ -83,6 +82,11 @@ class DnaSection extends MoleculeOverlaySection<DNASegment> {
 		final DNASegment dna = getSegment(molecule);
 		return dna == null ? null : new double[] { (dna.getX1() + dna.getX2()) / 2,
 			(dna.getY1() + dna.getY2()) / 2 };
+	}
+
+	@Override
+	protected double[] getPosition(final Molecule molecule) {
+		return getCenter(molecule);
 	}
 
 	private static double parameter(final Molecule molecule,

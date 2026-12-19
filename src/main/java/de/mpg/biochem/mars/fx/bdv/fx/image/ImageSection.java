@@ -28,18 +28,28 @@
  */
 package de.mpg.biochem.mars.fx.bdv.fx.image;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.DoublePredicate;
 import java.util.function.Supplier;
 
+import org.scijava.command.DynamicCommand;
+
+import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
+import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
+import de.mpg.biochem.mars.molecule.Molecule;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Priority;
@@ -47,11 +57,14 @@ import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 
 /**
- * An expandable section in the side panel of an Image tab, the counterpart of
- * the cards of the BigDataViewer window. All methods must be called on the
- * JavaFX thread.
+ * An expandable section in the side panel of an Image tab. Archive windows can
+ * add their own with
+ * {@link AbstractMoleculeArchiveFxFrame#createImageSections(MarsImagePane)}.
+ * Values of controls made with {@link #checkBox}, {@link #numberField},
+ * {@link #colorPicker} and {@link #choice} are saved with the archive window.
+ * All methods must be called on the JavaFX thread.
  */
-abstract class ImageSection {
+public abstract class ImageSection {
 
 	protected final MarsImagePane pane;
 	private final String title;
@@ -59,7 +72,7 @@ abstract class ImageSection {
 	private final Map<String, Consumer<String>> setters = new LinkedHashMap<>();
 	private boolean restoring = false;
 
-	ImageSection(final MarsImagePane pane, final String title) {
+	protected ImageSection(final MarsImagePane pane, final String title) {
 		this.pane = pane;
 		this.title = title;
 	}
@@ -68,15 +81,49 @@ abstract class ImageSection {
 		return title;
 	}
 
-	abstract Node getNode();
+	protected abstract Node getNode();
 
 	/** Called when the record, the molecule or its contents changed. */
-	void recordChanged() {}
+	protected void recordChanged() {}
 
 	/** Called once the section is set up, to start showing its overlay. */
-	void install() {}
+	protected void install() {}
 
-	void dispose() {}
+	protected void dispose() {}
+
+	/**
+	 * Where the Image tab of the molecules centers on a molecule, if its location
+	 * is not in the table or parameters. Null if this section does not know.
+	 */
+	protected double[] getPosition(final Molecule molecule) {
+		return null;
+	}
+
+	/** Buttons to show in the Tools section, next to those of Mars. */
+	protected List<Node> getTools() {
+		return Collections.emptyList();
+	}
+
+	/**
+	 * A button that opens the dialog of a command.
+	 *
+	 * @param command makes the command.
+	 * @param configure gives it the archive and this pane, before it is
+	 *          initialized.
+	 */
+	protected <C extends DynamicCommand> Button commandButton(final String text,
+		final String tooltip, final Supplier<C> command,
+		final Consumer<C> configure)
+	{
+		final Button button = new Button(text);
+		button.setTooltip(new Tooltip(tooltip));
+		button.setMaxWidth(Double.MAX_VALUE);
+		if (pane.isMoleculeView()) button.disableProperty().bind(pane
+			.moleculeSelectedProperty().not());
+		button.setOnAction(e -> CommandDialog.open(button.getScene().getWindow(),
+			pane, pane.getContext(), command, configure));
+		return button;
+	}
 
 	/** Called after saved settings are restored. */
 	protected void settingsRestored() {}
@@ -132,6 +179,13 @@ abstract class ImageSection {
 	protected TextField numberField(final String name, final double value,
 		final Runnable onChange)
 	{
+		return numberField(name, value, n -> n > 0, onChange);
+	}
+
+	/** A field for a number that is {@code valid}. Anything else is undone. */
+	protected TextField numberField(final String name, final double value,
+		final DoublePredicate valid, final Runnable onChange)
+	{
 		final TextField field = new TextField(format(value));
 		field.setPrefColumnCount(5);
 		field.setMinWidth(50);
@@ -141,7 +195,7 @@ abstract class ImageSection {
 			final double previous = number(field);
 			try {
 				final double next = Double.parseDouble(field.getText().trim());
-				if (next > 0 && !Double.isInfinite(next)) field.setUserData(next);
+				if (!Double.isInfinite(next) && valid.test(next)) field.setUserData(next);
 			}
 			catch (NumberFormatException e) {
 				// Keep the previous value.

@@ -45,7 +45,7 @@ import javafx.scene.canvas.GraphicsContext;
  *
  * @param <T> what is drawn for one molecule.
  */
-abstract class MoleculeOverlaySection<T> extends ImageSection implements
+public abstract class MoleculeOverlaySection<T> extends ImageSection implements
 	ViewerOverlay
 {
 
@@ -54,7 +54,7 @@ abstract class MoleculeOverlaySection<T> extends ImageSection implements
 	// Null unless all molecules are loaded.
 	private List<T> all;
 
-	MoleculeOverlaySection(final MarsImagePane pane, final String title) {
+	protected MoleculeOverlaySection(final MarsImagePane pane, final String title) {
 		super(pane, title);
 	}
 
@@ -76,7 +76,7 @@ abstract class MoleculeOverlaySection<T> extends ImageSection implements
 	protected abstract void prepare(GraphicsContext gc, ViewPosition view);
 
 	@Override
-	void recordChanged() {
+	protected void recordChanged() {
 		refresh();
 	}
 
@@ -86,12 +86,12 @@ abstract class MoleculeOverlaySection<T> extends ImageSection implements
 	}
 
 	@Override
-	void install() {
+	protected void install() {
 		pane.getViewer().addOverlay((ViewerOverlay) this);
 	}
 
 	@Override
-	void dispose() {
+	protected void dispose() {
 		generation.incrementAndGet();
 		pane.getViewer().removeOverlay((ViewerOverlay) this);
 	}

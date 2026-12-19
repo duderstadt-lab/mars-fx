@@ -43,8 +43,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
 
 /**
- * Outlines of objects in the timepoint shown. The counterpart of the
- * Object-Overlay card.
+ * Outlines of objects in the timepoint shown.
  */
 class ObjectSection extends MoleculeOverlaySection<Map<Integer, PeakShape>> {
 
@@ -68,7 +67,7 @@ class ObjectSection extends MoleculeOverlaySection<Map<Integer, PeakShape>> {
 	}
 
 	@Override
-	Node getNode() {
+	protected Node getNode() {
 		return grid;
 	}
 

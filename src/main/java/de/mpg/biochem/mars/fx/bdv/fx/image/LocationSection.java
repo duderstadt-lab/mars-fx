@@ -53,8 +53,7 @@ import javafx.scene.paint.Color;
 
 /**
  * Where molecules are: which columns or parameters hold the position, what is
- * drawn there and how far to zoom in on a molecule when it is selected. The
- * counterpart of the Location card.
+ * drawn there and how far to zoom in on a molecule when it is selected.
  */
 class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 
@@ -146,7 +145,7 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 	}
 
 	@Override
-	Node getNode() {
+	protected Node getNode() {
 		return grid;
 	}
 
@@ -201,7 +200,7 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 	}
 
 	@Override
-	void recordChanged() {
+	protected void recordChanged() {
 		// Commands can add columns and parameters.
 		updateColumns();
 		super.recordChanged();
@@ -217,7 +216,8 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 	}
 
 	/** Mean position of a molecule, or null if it has none. */
-	double[] getPosition(final Molecule molecule) {
+	@Override
+	protected double[] getPosition(final Molecule molecule) {
 		return position(molecule, source.getValue(), xColumn.getValue(), yColumn
 			.getValue());
 	}

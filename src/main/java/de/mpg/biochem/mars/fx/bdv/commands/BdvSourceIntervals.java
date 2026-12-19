@@ -40,7 +40,7 @@ import net.imglib2.util.Intervals;
  * so any analysis must be done in the local frame and the results mapped
  * back to global coordinates with {@code sourceTransform.apply}.
  */
-final class BdvSourceIntervals {
+public final class BdvSourceIntervals {
 
 	private BdvSourceIntervals() {}
 
@@ -53,7 +53,7 @@ final class BdvSourceIntervals {
 	 * (check with {@link Intervals#isEmpty(Interval)}) if the region lies
 	 * entirely outside the source.
 	 */
-	static Interval globalToSource(Interval globalInterval,
+	public static Interval globalToSource(Interval globalInterval,
 		AffineTransform3D sourceTransform, Interval sourceBounds)
 	{
 		final double[][] corners = new double[][] {

@@ -41,7 +41,6 @@ import de.mpg.biochem.mars.fx.bdv.commands.MarsObjectIntegrationBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsObjectTrackerBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsPeakTrackerBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay;
-import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
 import de.mpg.biochem.mars.fx.dialogs.RoverConfirmationDialog;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
 import de.mpg.biochem.mars.image.DNASegment;
@@ -67,7 +66,10 @@ class ToolsSection extends ImageSection {
 	private DnaLineTool lineTool;
 	private String drawingMetaUID;
 
-	ToolsSection(final MarsImagePane pane) {
+	/**
+	 * @param others sections that may have tools of their own.
+	 */
+	ToolsSection(final MarsImagePane pane, final List<ImageSection> others) {
 		super(pane, "Tools");
 		box.setPadding(new Insets(6));
 		box.disableProperty().bind(pane.loadedProperty().not());
@@ -87,7 +89,7 @@ class ToolsSection extends ImageSection {
 					command.setArchive(archive.get());
 					command.setSelectedObjectUID(pane.getSelectedMolecule().getUID());
 				});
-			addExport();
+			addOthers(others);
 			return;
 		}
 
@@ -111,6 +113,11 @@ class ToolsSection extends ImageSection {
 				});
 			addDrawingTools();
 		}
+		addOthers(others);
+	}
+
+	private void addOthers(final List<ImageSection> others) {
+		others.forEach(section -> box.getChildren().addAll(section.getTools()));
 		addExport();
 	}
 
@@ -125,19 +132,19 @@ class ToolsSection extends ImageSection {
 	}
 
 	@Override
-	Node getNode() {
+	protected Node getNode() {
 		return box;
 	}
 
 	@Override
-	void recordChanged() {
+	protected void recordChanged() {
 		// The lines belong to the record they were drawn on.
 		if (lineTool != null && !drawingMetaUID.equals(pane.getMetadataUID()))
 			drawButton.setSelected(false);
 	}
 
 	@Override
-	void dispose() {
+	protected void dispose() {
 		lineTool = null;
 	}
 
@@ -145,14 +152,7 @@ class ToolsSection extends ImageSection {
 		final String tooltip, final Supplier<C> command,
 		final Consumer<C> configure)
 	{
-		final Button button = new Button(text);
-		button.setTooltip(new Tooltip(tooltip));
-		button.setMaxWidth(Double.MAX_VALUE);
-		if (pane.isMoleculeView()) button.disableProperty().bind(pane
-			.moleculeSelectedProperty().not());
-		button.setOnAction(e -> CommandDialog.open(box.getScene().getWindow(), pane,
-			pane.getContext(), command, configure));
-		box.getChildren().add(button);
+		box.getChildren().add(commandButton(text, tooltip, command, configure));
 	}
 
 	// ---------------------------------------------------------------------
