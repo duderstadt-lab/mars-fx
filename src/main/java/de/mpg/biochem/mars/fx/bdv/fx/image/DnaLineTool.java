@@ -37,8 +37,7 @@ import de.mpg.biochem.mars.image.DNASegment;
 import javafx.scene.canvas.GraphicsContext;
 
 /**
- * Draws lines along DNAs: click one end, then the other. The counterpart of
- * {@link de.mpg.biochem.mars.fx.bdv.DnaMolecule.LineEditor}.
+ * Draws lines along DNAs: click one end, then the other.
  */
 class DnaLineTool implements ViewerOverlay, ViewerMouseTool {
 

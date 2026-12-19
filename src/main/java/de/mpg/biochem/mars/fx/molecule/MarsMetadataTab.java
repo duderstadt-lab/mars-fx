@@ -29,7 +29,6 @@
 
 package de.mpg.biochem.mars.fx.molecule;
 
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.molecule.metadataTab.MetadataSubPane;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
@@ -46,7 +45,6 @@ public interface MarsMetadataTab<C extends MetadataSubPane, O extends MetadataSu
 
 	public MarsMetadata getSelectedMetadata();
 	
-	public void setMarsBdvFrames(MarsBdvFrame[] marsBdvFrames);
 
 	/** The content of the Image tab, or null if there is none. */
 	public default MarsImagePane getImagePane() {

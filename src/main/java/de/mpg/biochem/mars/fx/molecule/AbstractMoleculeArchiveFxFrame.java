@@ -41,8 +41,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jfoenix.controls.JFXTabPane;
 
 import java.awt.Rectangle;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
 import java.io.*;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -73,10 +71,6 @@ import org.scijava.ui.UIService;
 
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 
-import bdv.util.BdvHandle;
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
-import de.mpg.biochem.mars.fx.bdv.ViewerTransformSyncStarter;
-import de.mpg.biochem.mars.fx.bdv.ViewerTransformSyncStopper;
 import de.mpg.biochem.mars.fx.bdv.fx.image.ImageSection;
 import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.event.DashboardChangedEvent;
@@ -104,7 +98,6 @@ import de.mpg.biochem.mars.fx.molecule.metadataTab.MetadataSubPane;
 import de.mpg.biochem.mars.fx.molecule.moleculesTab.MoleculeSubPane;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.object.MartianObject;
-import de.mpg.biochem.mars.util.DefaultJsonConverter;
 import de.mpg.biochem.mars.util.MarsUtil;
 import ij.WindowManager;
 import javafx.application.Platform;
@@ -194,7 +187,6 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 
 	protected Set<MoleculeArchiveTab> tabSet;
 
-	protected MarsBdvFrame[] marsBdvFrames;
 	protected byte[] roverFileBackground;
 
 	protected double tabWidth = 50.0;
@@ -202,9 +194,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 	protected final AtomicBoolean archiveLocked = new AtomicBoolean(false);
 
 	// Tracks whether the archive has edits that would be lost if the window
-	// were closed without saving. BDV viewer display settings are tracked
-	// separately (MarsBdvFrame.isModified()) since MarsBdvFrame lives outside
-	// the JavaFX scene graph and cannot bubble an event to this flag.
+	// were closed without saving.
 	protected final BooleanProperty dirty = new SimpleBooleanProperty(false);
 
 	private static final ButtonType SAVE_BUTTON_TYPE = new ButtonType("Save",
@@ -570,8 +560,6 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			null, lightThemeAction, darkThemeAction, null, fileCloseAction);
 
 		// Build tools menu
-		Action showVideoAction = new Action("Show Video", null, null,
-			e -> showVideo());
 		Action deleteMoleculesAction = new Action("Delete Molecules", null, null,
 			e -> deleteMolecules());
 		Action deleteMoleculeTagsAction = new Action("Delete Molecule Tags", null,
@@ -611,7 +599,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			deleteMoleculeTagsAction, deleteMoleculeParametersAction,
 			deleteMoleculeRegionsAction, deleteMoleculePositionsAction,
 			deleteSegmentTablesAction, mergeMoleculesAction, null,
-			generateFiguresAction, showVideoAction,
+			generateFiguresAction,
 			null, rebuildIndexesAction);
 
 		menuBar = new MenuBar(fileMenu, toolsMenu);
@@ -653,129 +641,6 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 
 	public void hidePropertiesButton() {
 		showPropertiesButton.setVisible(false);
-	}
-
-	protected void showVideo() {
-		for (String metaUID : archive.getMetadataUIDs()) {
-			MarsMetadata meta = archive.getMetadata(metaUID);
-			for (String name : meta.getBdvSourceNames()) {
-				boolean exists;
-				try {
-					exists = new MarsN5ViewerReaderFun().apply(meta.getBdvSource(name).getPath()).exists("/");
-				} catch(Exception e) {
-					exists = false;
-				}
-				if (!exists) {
-					RoverErrorDialog alert = new RoverErrorDialog(getNode().getScene()
-						.getWindow(), "The Bdv source path " + meta.getBdvSource(name).getPath() +
-							" of metadata record " + meta.getUID() + " does not exist. " +
-							"Please correct the path and try again.");
-					alert.show();
-					return;
-				}
-			}
-		}
-
-		boolean discoveredBdvFrameSettings = false;
-		if (archive.getSource() != null && archive.getSource().getPath() != null) {
-			// Archives that were never saved from this window (e.g. created in the
-			// Dataset Explorer) have no .rover file. Check first, as loadState does:
-			// a missing S3 key throws NoSuchKeyException, a RuntimeException that
-			// an IOException catch would let escape and abort opening the video.
-			try {
-				if (archive.getSource().exists(archive.getSource().getPath() +
-					".rover"))
-				{
-					ObjectMapper mapper = new ObjectMapper();
-					JsonNode jsonNode = mapper.readTree(archive.getSource()
-						.getRoverInputStream());
-					if (jsonNode.get("bdvFrames") != null) discoveredBdvFrameSettings =
-						true;
-				}
-			}
-			catch (IOException | RuntimeException e) {}
-		}
-
-		// Check if there are settings for MarsBdvFrames in the rover file...
-		if (discoveredBdvFrameSettings) {
-			RoverConfirmationDialog useBdvSettingsDialog =
-				new RoverConfirmationDialog(getNode().getScene().getWindow(),
-					"Video window settings were discovered.\n" +
-						"Would you like to use them?", "Yes", "No");
-			useBdvSettingsDialog.showAndWait().ifPresent(result -> {
-				if (result.getButtonData().isDefaultButton()) {
-					loadBdvSettings();
-				}
-				else {
-					Platform.runLater(new Runnable() {
-
-						@Override
-						public void run() {
-							if (prefService
-									.getBoolean(SettingsTab.class, "activateSynchronizedBdvWindows", false)) {
-								ShowVideoDialog dialog = new ShowVideoDialog(getNode().getScene()
-										.getWindow());
-								dialog.showAndWait().ifPresent(result2 -> buildBdvFrames(result2
-										.getViewNumber()));
-							} else buildBdvFrames(1);
-						}
-					});
-				}
-			});
-		}
-		else {
-			if (prefService
-					.getBoolean(SettingsTab.class, "activateSynchronizedBdvWindows", false)) {
-				ShowVideoDialog dialog = new ShowVideoDialog(getNode().getScene()
-						.getWindow());
-				dialog.showAndWait().ifPresent(result2 -> buildBdvFrames(result2
-						.getViewNumber()));
-			} else buildBdvFrames(1);
-		}
-	}
-
-	private void buildBdvFrames(int views) {
-		SwingUtilities.invokeLater(new Runnable() {
-
-			@Override
-			public void run() {
-				if (archive != null) {
-					BdvHandle[] handles = new BdvHandle[views];
-					marsBdvFrames = new MarsBdvFrame[views];
-					for (int i = 0; i < views; i++) {
-						MarsBdvFrame marsBdvFrame = createMarsBdvFrame(prefService
-							.getBoolean(SettingsTab.class, "useN5VolatileViews", true));
-						marsBdvFrames[i] = marsBdvFrame;
-						handles[i] = marsBdvFrame.getBdvHandle();
-					}
-
-					ViewerTransformSyncStarter sync = new ViewerTransformSyncStarter(
-						handles, true);
-
-					for (int i = 0; i < marsBdvFrames.length; i++) {
-						marsBdvFrames[i].getFrame().addWindowListener(new WindowAdapter() {
-				      @Override
-				      public void windowClosing(WindowEvent e) {
-									for (int i = 0; i < marsBdvFrames.length; i++)
-										if (marsBdvFrames[i] != null) {
-											marsBdvFrames[i].releaseMemory();
-											marsBdvFrames[i].getFrame().dispose();
-											marsBdvFrames[i] = null;
-										}
-
-									marsBdvFrames = null;
-									new ViewerTransformSyncStopper(sync.getSynchronizers(), sync
-										.getTimeSynchronizers()).run();
-								}
-							});
-					}
-					sync.run();
-
-					moleculesTab.setMarsBdvFrames(marsBdvFrames);
-					imageMetadataTab.setMarsBdvFrames(marsBdvFrames);
-				}
-			}
-		});
 	}
 
 	protected void deleteMolecules() {
@@ -1340,11 +1205,6 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		return moleculesTab;
 	}
 
-	public abstract MarsBdvFrame createMarsBdvFrame(boolean useVolatile);
-
-	public abstract MarsBdvFrame createMarsBdvFrame(JsonParser jParser,
-		boolean useVolatile);
-
 	public DashboardTab getDashboard() {
 		return dashboardTab;
 	}
@@ -1488,10 +1348,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 	}
 
 	private boolean isArchiveDirty() {
-		if (dirty.get()) return true;
-		if (marsBdvFrames != null) for (MarsBdvFrame bdvFrame : marsBdvFrames)
-			if (bdvFrame != null && bdvFrame.isModified()) return true;
-		return false;
+		return dirty.get();
 	}
 
 	// Gates window-close behind a Save/Discard/Cancel confirmation whenever
@@ -1557,16 +1414,6 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			fireEvent(new InitializeMoleculeArchiveEvent(null));
 		});
 
-		if (marsBdvFrames != null) {
-			for (int i = 0; i < marsBdvFrames.length; i++)
-				if (marsBdvFrames[i] != null) {
-					marsBdvFrames[i].releaseMemory();
-					marsBdvFrames[i].getFrame().dispose();
-					marsBdvFrames[i] = null;
-				}
-			marsBdvFrames = null;
-		}
-		
 		ijStage = null;
 		archive.setWindow(null);
 		archive = null;
@@ -1622,19 +1469,10 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 				moleculeArchiveTab.fromJSON(jParser);
 			});
 
+		// Settings of the BigDataViewer windows of earlier versions. They are not
+		// used anymore, but kept when the archive is saved.
 		setJsonField("bdvFrames", jGenerator -> {
-			if (marsBdvFrames != null && marsBdvFrames.length > 0) {
-				jGenerator.writeObjectFieldStart("bdvFrames");
-				jGenerator.writeNumberField("numberViews", marsBdvFrames.length);
-				jGenerator.writeArrayFieldStart("views");
-				for (MarsBdvFrame bdvFrame : marsBdvFrames)
-					if (bdvFrame != null) bdvFrame.toJSON(jGenerator);
-				jGenerator.writeEndArray();
-				jGenerator.writeEndObject();
-			}
-			else if (roverFileBackground != null) {
-				// We should check if there were settings already saved and restore
-				// them!
+			if (roverFileBackground != null) {
 				ObjectMapper mapper = new ObjectMapper();
 				JsonNode jsonNode = mapper.readTree(roverFileBackground);
 				JsonNode bdvFrameNode = jsonNode.get("bdvFrames");
@@ -1644,8 +1482,6 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 				}
 			}
 		}, jParser -> {
-			// The settings were discovered but will not be loaded until showVideo is
-			// called.
 			MarsUtil.passThroughUnknownObjects(jParser);
 		});
 
@@ -1707,7 +1543,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 	}
 
 	protected void saveState(OutputStream outputStream) throws IOException {
-		if (marsBdvFrames == null && archive.getSource().exists(archive.getSource().getPath() + ".rover"))
+		if (archive.getSource().exists(archive.getSource().getPath() + ".rover"))
 			roverFileBackground = IOUtils.toByteArray(archive.getSource().getRoverInputStream());
 
 		logln("Saving archive window settings to rover file...");
@@ -1718,13 +1554,10 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		jGenerator.close();
 		outputStream.flush();
 		outputStream.close();
-
-		if (marsBdvFrames != null) for (MarsBdvFrame bdvFrame : marsBdvFrames)
-			if (bdvFrame != null) bdvFrame.setModified(false);
 	}
 
 	protected void saveState(String path) throws IOException {
-		if (marsBdvFrames == null && new File(path + ".rover").exists())
+		if (new File(path + ".rover").exists())
 			roverFileBackground = FileUtils.readFileToByteArray(new File(path +
 				".rover"));
 
@@ -1738,9 +1571,6 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		jGenerator.close();
 		stream.flush();
 		stream.close();
-
-		if (marsBdvFrames != null) for (MarsBdvFrame bdvFrame : marsBdvFrames)
-			if (bdvFrame != null) bdvFrame.setModified(false);
 	}
 
 	protected void loadState() throws IOException {
@@ -1752,84 +1582,6 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		fromJSON(jParser);
 		jParser.close();
 		inputStream.close();
-	}
-
-	protected void loadBdvSettings() {
-		if (archive.getSource() == null) return;
-		try {
-			if (!archive.getSource().exists(archive.getSource().getPath() + ".rover")) return;
-		} catch (IOException e) {}
-
-		// Build default parser
-		DefaultJsonConverter defaultParser = new DefaultJsonConverter();
-		defaultParser.setShowWarnings(false);
-		defaultParser.setJsonField("bdvFrames", null, jParser -> {
-			jParser.nextToken();
-			jParser.nextToken();
-			final int views = jParser.getNumberValue().intValue();
-			BdvHandle[] handles = new BdvHandle[views];
-			marsBdvFrames = new MarsBdvFrame[views];
-			int index = 0;
-			jParser.nextToken();
-			while (jParser.nextToken() != JsonToken.END_ARRAY) {
-				MarsBdvFrame marsBdvFrame = createMarsBdvFrame(jParser, prefService
-					.getBoolean(SettingsTab.class, "useN5VolatileViews", true));
-				marsBdvFrames[index] = marsBdvFrame;
-				handles[index] = marsBdvFrame.getBdvHandle();
-				index++;
-			}
-
-			// Make sure we move out of the bdvFrames field to the end of the
-			// object...
-			jParser.nextToken();
-
-			ViewerTransformSyncStarter sync = new ViewerTransformSyncStarter(handles,
-				true);
-
-			for (int i = 0; i < marsBdvFrames.length; i++) {
-				marsBdvFrames[i].getFrame().addWindowListener(
-					new java.awt.event.WindowAdapter()
-					{
-
-						@Override
-						public void windowClosing(java.awt.event.WindowEvent windowEvent) {
-							super.windowClosing(windowEvent);
-							for (int i = 0; i < marsBdvFrames.length; i++)
-								if (marsBdvFrames[i] != null) {
-									marsBdvFrames[i].getFrame().dispose();
-									marsBdvFrames[i] = null;
-								}
-							marsBdvFrames = null;
-							new ViewerTransformSyncStopper(sync.getSynchronizers(), sync
-								.getTimeSynchronizers()).run();
-						}
-					});
-			}
-			sync.run();
-
-			if (imageMetadataTab.getSelectedMetadata() != null) imageMetadataTab
-				.setMarsBdvFrames(marsBdvFrames);
-			if (moleculesTab.getSelectedMolecule() != null) moleculesTab
-				.setMarsBdvFrames(marsBdvFrames);
-		});
-
-		SwingUtilities.invokeLater(new Runnable() {
-
-			@Override
-			public void run() {
-				try {
-					InputStream inputStream = new BufferedInputStream(archive.getSource().getRoverInputStream());
-					JsonParser jParser = jfactory.createParser(inputStream);
-					defaultParser.fromJSON(jParser);
-					jParser.close();
-					inputStream.close();
-				}
-				catch (IOException e) {
-					e.printStackTrace();
-				}
-			}
-		});
-
 	}
 
 	public void fireEvent(Event event) {

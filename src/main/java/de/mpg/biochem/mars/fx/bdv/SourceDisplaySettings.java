@@ -40,21 +40,20 @@ import net.imglib2.type.numeric.ARGBType;
 
 /**
  * Display settings (color, LUT and display range) of one source, saved by source
- * name in the rover file. Used by {@link MarsBdvFrame} and the JavaFX image
- * viewer.
+ * name in the rover file.
  */
 public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 
 	public String name;
 	public int color;
 	public double min, max;
-	/** LUT used instead of the color, or null. Only in the JavaFX viewer. */
+	/** LUT used instead of the color, or null. */
 	public String lut;
-	/** Ends of the range slider, or null. Only in the JavaFX viewer. */
+	/** Ends of the range slider, or null. */
 	public Double sliderMin, sliderMax;
-	/** Whether the source is shown, or null. Only in the JavaFX viewer. */
+	/** Whether the source is shown, or null. */
 	public Boolean visible;
-	/** Filter for the image. Only in the JavaFX viewer. */
+	/** Filter for the image. */
 	public ImageFilter filter = ImageFilter.NONE;
 
 	public SourceDisplaySettings(JsonParser jParser) throws IOException {

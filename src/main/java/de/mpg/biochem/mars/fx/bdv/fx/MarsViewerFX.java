@@ -79,9 +79,9 @@ import bdv.viewer.render.PainterThread;
 import bdv.viewer.render.RenderTarget;
 import de.mpg.biochem.mars.fx.bdv.ImageFilter;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
+import de.mpg.biochem.mars.fx.bdv.ViewerSetup;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.util.FijiLuts;
 import javafx.application.Platform;
@@ -485,7 +485,7 @@ public class MarsViewerFX extends BorderPane {
 		final int t = state.getCurrentTimepoint();
 		contrastExecutor.submit(() -> {
 			try {
-				final Bounds range = MarsBdvFrame.estimateSourceRange(source
+				final Bounds range = ViewerSetup.estimateSourceRange(source
 					.getLoadedSource(), t, 0.001, 0.999);
 				Platform.runLater(() -> {
 					// Another record may be shown by now.
@@ -506,7 +506,7 @@ public class MarsViewerFX extends BorderPane {
 	 * @param source fully loaded version of the current source.
 	 */
 	public void initBrightness(final Source<?> source) {
-		final Bounds range = MarsBdvFrame.estimateSourceRange(source, state
+		final Bounds range = ViewerSetup.estimateSourceRange(source, state
 			.getCurrentTimepoint(), 0.001, 0.999);
 		for (ConverterSetup setup : getConverterSetupList())
 			setup.setDisplayRange(range.getMinBound(), range.getMaxBound());
@@ -541,7 +541,7 @@ public class MarsViewerFX extends BorderPane {
 	}
 
 	private AffineTransform3D fullViewTransform() {
-		return MarsBdvFrame.initTransform(canvasWidth, canvasHeight, false, state);
+		return ViewerSetup.initTransform(canvasWidth, canvasHeight, false, state);
 	}
 
 	private void showWhenSized(final Runnable view) {

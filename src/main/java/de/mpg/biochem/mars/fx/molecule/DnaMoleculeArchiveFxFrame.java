@@ -29,17 +29,10 @@
 
 package de.mpg.biochem.mars.fx.molecule;
 
-import com.fasterxml.jackson.core.JsonParser;
 
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 
 import org.scijava.Context;
 
-import de.mpg.biochem.mars.fx.bdv.DnaMolecule.DnaMoleculeCard;
-import de.mpg.biochem.mars.fx.bdv.MarsBdvCard;
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.molecule.MoleculeArchive;
@@ -65,39 +58,5 @@ public class DnaMoleculeArchiveFxFrame extends
 	@Override
 	public DnaMoleculesTab createMoleculesTab(final Context context) {
 		return new DnaMoleculesTab(context);
-	}
-
-	private List<MarsBdvCard> createDefaultCards() {
-		List<MarsBdvCard> cards = new ArrayList<MarsBdvCard>();
-		DnaMoleculeCard card = new DnaMoleculeCard();
-		context.inject(card);
-		card.setArchive(archive);
-		card.initialize();
-		cards.add(card);
-		return cards;
-	}
-
-	@Override
-	public MarsBdvFrame createMarsBdvFrame(boolean useVolatile) {
-		return new MarsBdvFrame(archive, moleculesTab.getSelectedMolecule(),
-			imageMetadataTab.getSelectedMetadata(), useVolatile,
-			createDefaultCards(), context);
-	}
-
-	@Override
-	public MarsBdvFrame createMarsBdvFrame(JsonParser jParser,
-		boolean useVolatile)
-	{
-		try {
-			return new MarsBdvFrame(jParser, archive, moleculesTab
-				.getSelectedMolecule(), imageMetadataTab.getSelectedMetadata(),
-				useVolatile, createDefaultCards(), context);
-		}
-		catch (IOException e) {
-			// have a nice error dialog show up to alert the user there is an issue.
-
-			// return frame with defaults
-			return createMarsBdvFrame(useVolatile);
-		}
 	}
 }

@@ -505,10 +505,6 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		return molecule;
 	}
 
-	/** Does nothing, because this view follows the selection in its tab. */
-	@Override
-	public void setMolecule(final Molecule molecule) {}
-
 	@Override
 	public void showOverlay(final MarsBdvOverlay overlay, final String name) {
 		final MarsViewerFX current = viewer;

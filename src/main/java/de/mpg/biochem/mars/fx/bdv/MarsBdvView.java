@@ -37,8 +37,7 @@ import de.mpg.biochem.mars.molecule.Molecule;
 
 /**
  * What the commands opened from a viewer need from it. Implemented by the
- * BigDataViewer window ({@link MarsBdvFrame}) and by the JavaFX viewer in the
- * Image tabs, so the same commands work with both.
+ * viewer in the Image tabs.
  */
 public interface MarsBdvView {
 
@@ -59,9 +58,6 @@ public interface MarsBdvView {
 
 	/** The selected molecule, or null. */
 	Molecule getSelectedMolecule();
-
-	/** Selects a molecule, if the viewer follows the selected molecule. */
-	void setMolecule(Molecule molecule);
 
 	/** Shows an overlay until {@link #removeOverlay} is called. */
 	void showOverlay(MarsBdvOverlay overlay, String name);

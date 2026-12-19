@@ -58,8 +58,7 @@ import mpicbg.spim.data.sequence.ViewId;
 
 /**
  * Builds and caches the BigDataViewer {@link Source}s for the
- * {@link MarsBdvSource}s of metadata records. Shared by {@link MarsBdvFrame}
- * and the JavaFX image viewer so both open sources the same way.
+ * {@link MarsBdvSource}s of metadata records.
  * <p>
  * For each record two lists are kept: the sources to show in a viewer
  * (volatile if requested, so they load progressively) and the non-volatile

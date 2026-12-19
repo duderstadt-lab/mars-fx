@@ -32,14 +32,11 @@ package de.mpg.biochem.mars.fx.molecule;
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.swing.SwingUtilities;
-
 import org.controlsfx.control.textfield.CustomTextField;
 import org.scijava.Context;
 
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.molecule.metadataTab.AbstractMetadataCenterPane;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
@@ -90,7 +87,6 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 
 	protected FilteredList<MetaIndexRow> filteredData;
 	
-	protected MarsBdvFrame[] marsBdvFrames;
 
 	protected ChangeListener<MetaIndexRow> metaIndexTableListener;
 
@@ -207,19 +203,6 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 						new MetadataSelectionChangedEvent(marsMetadata));
 					metadataPropertiesPane.getNode().fireEvent(
 						new MetadataSelectionChangedEvent(marsMetadata));
-					if (marsBdvFrames != null) {
-						SwingUtilities.invokeLater(new Runnable() {
-
-							@Override
-							public void run() {
-								if (marsMetadata != null) for (int i =
-									0; i < marsBdvFrames.length; i++)
-									if (marsBdvFrames[i] != null) marsBdvFrames[i].setMetadata(
-										marsMetadata);
-							}
-						});
-					}
-					
 					Platform.runLater(() -> {
 						metaIndexTable.requestFocus();
 					});
@@ -330,11 +313,6 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 	public MarsImagePane getImagePane() {
 		return metadataCenterPane instanceof AbstractMetadataCenterPane
 			? (((AbstractMetadataCenterPane<?>) metadataCenterPane).getImagePane()) : null;
-	}
-
-	@Override
-	public void setMarsBdvFrames(MarsBdvFrame[] marsBdvFrames) {
-		this.marsBdvFrames = marsBdvFrames;
 	}
 
 	@Override

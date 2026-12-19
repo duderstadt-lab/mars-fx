@@ -37,14 +37,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import javax.swing.SwingUtilities;
-
 import org.controlsfx.control.textfield.CustomTextField;
 import org.scijava.Context;
 
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.event.InitializeMoleculeArchiveEvent;
@@ -135,7 +132,6 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 
 	protected MoleculeRecordCache cache;
 
-	protected MarsBdvFrame[] marsBdvFrames;
 
 	protected ChangeListener<MoleculeIndexRow> moleculeIndexTableListener;
 	protected double propertiesDividerPostion = 0.87f;
@@ -437,19 +433,6 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 						molecule));
 					moleculePropertiesPane.fireEvent(new MoleculeSelectionChangedEvent(
 						molecule));
-					if (marsBdvFrames != null) {
-						SwingUtilities.invokeLater(new Runnable() {
-
-							@Override
-							public void run() {
-								if (molecule != null) for (int i =
-									0; i < marsBdvFrames.length; i++)
-									if (marsBdvFrames[i] != null) marsBdvFrames[i].setMolecule(
-										molecule);
-							}
-						});
-					}
-
 					Platform.runLater(() -> {
 						moleculeIndexTable.requestFocus();
 					});
@@ -646,11 +629,6 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 	public MarsImagePane getImagePane() {
 		return moleculeCenterPane instanceof AbstractMoleculeCenterPane
 			? (((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane).getImagePane()) : null;
-	}
-
-	@Override
-	public void setMarsBdvFrames(MarsBdvFrame[] marsBdvFrames) {
-		this.marsBdvFrames = marsBdvFrames;
 	}
 
 	@Override

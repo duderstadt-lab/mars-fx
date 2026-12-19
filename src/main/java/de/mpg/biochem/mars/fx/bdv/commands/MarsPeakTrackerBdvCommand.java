@@ -64,7 +64,6 @@ import org.scijava.widget.ChoiceWidget;
 import org.scijava.widget.NumberWidget;
 
 import bdv.viewer.Source;
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
@@ -82,8 +81,8 @@ import de.mpg.biochem.mars.util.LogBuilder;
 import de.mpg.biochem.mars.util.MarsUtil;
 
 /**
- * Peak tracker for single-molecule archives, run from the Peak Tracker card in
- * the BDV view. It finds, fits and tracks peaks in one BDV source of the
+ * Peak tracker for single-molecule archives, run from the Image tab of
+ * the metadata records. It finds, fits and tracks peaks in one BDV source of the
  * metadata record being viewed — the same steps as the Peak Tracker command
  * on an image — and adds every track as a new molecule record in the archive.
  * Settings are previewed live on the current time point.
@@ -699,10 +698,6 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 
 	public MarsBdvView getBdvView() {
 		return bdvView;
-	}
-
-	public void setMarsBdvFrame(MarsBdvFrame marsBdvFrame) {
-		setBdvView(marsBdvFrame);
 	}
 
 	public void setArchive(

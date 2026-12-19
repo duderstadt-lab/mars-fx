@@ -81,8 +81,7 @@ import javafx.scene.paint.Color;
 import javafx.util.StringConverter;
 
 /**
- * Settings for a {@link MarsViewerFX}, the JavaFX counterpart of the
- * BigDataViewer window's cards, in collapsible sections:
+ * Settings for a {@link MarsViewerFX}, in collapsible sections:
  * <ul>
  * <li>Sources: visibility and color of each source, and the LUT and display
  * range of the selected source with its slider bounds.</li>

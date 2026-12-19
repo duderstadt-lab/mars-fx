@@ -33,17 +33,9 @@ import java.awt.Graphics2D;
 
 import net.imglib2.realtransform.AffineTransform2D;
 import net.imglib2.realtransform.AffineTransform3D;
-import net.imglib2.type.numeric.ARGBType;
 
-import bdv.util.BdvOverlay;
-
-/**
- * An overlay that can be shown in any {@link MarsBdvView}. In a BigDataViewer
- * window it is a normal {@link BdvOverlay}. Other viewers call
- * {@link #draw(Graphics2D, AffineTransform3D, int)} with the transform and
- * timepoint, which a {@link BdvOverlay} otherwise gets from the window.
- */
-public abstract class MarsBdvOverlay extends BdvOverlay {
+/** An overlay that a command shows in a {@link MarsBdvView}. */
+public abstract class MarsBdvOverlay {
 
 	private static final Color DEFAULT_COLOR = new Color(255, 204, 0);
 
@@ -51,7 +43,7 @@ public abstract class MarsBdvOverlay extends BdvOverlay {
 	private int timePointIndex;
 
 	/**
-	 * Draws the overlay outside of a BigDataViewer window.
+	 * Draws the overlay.
 	 *
 	 * @param g where to draw.
 	 * @param transform from global coordinates to the coordinates of {@code g}.
@@ -62,35 +54,24 @@ public abstract class MarsBdvOverlay extends BdvOverlay {
 	{
 		viewerTransform = transform;
 		timePointIndex = t;
-		try {
-			draw(g);
-		}
-		finally {
-			viewerTransform = null;
-		}
+		draw(g);
 	}
+
+	/** Draws with the transform and timepoint of this overlay. */
+	protected abstract void draw(Graphics2D g);
 
 	protected int getTimePointIndex() {
-		return viewerTransform == null ? info.getTimePointIndex() : timePointIndex;
+		return timePointIndex;
 	}
 
-	@Override
+	/** Sets {@code transform} to that from global to viewer coordinates. */
 	protected void getCurrentTransform2D(final AffineTransform2D transform) {
-		if (viewerTransform == null) super.getCurrentTransform2D(transform);
-		else {
-			final AffineTransform3D t = viewerTransform;
-			transform.set(t.get(0, 0), t.get(0, 1), t.get(0, 3), t.get(1, 0), t.get(
-				1, 1), t.get(1, 3));
-		}
+		final AffineTransform3D t = viewerTransform;
+		transform.set(t.get(0, 0), t.get(0, 1), t.get(0, 3), t.get(1, 0), t.get(1,
+			1), t.get(1, 3));
 	}
 
-	/** The color set in the BigDataViewer window, or a default. */
 	protected Color getColor() {
-		if (viewerTransform != null) return DEFAULT_COLOR;
-		int alpha = (int) info.getDisplayRangeMax();
-		if (alpha > 255 || alpha < 0) alpha = 255;
-		final int argb = info.getColor().get();
-		return new Color(ARGBType.red(argb), ARGBType.green(argb), ARGBType.blue(
-			argb), alpha);
+		return DEFAULT_COLOR;
 	}
 }

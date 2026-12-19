@@ -38,7 +38,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import org.controlsfx.control.ToggleSwitch;
 import org.scijava.Context;
 import org.scijava.plugin.Parameter;
 import org.scijava.prefs.PrefService;
@@ -115,43 +114,7 @@ public class SettingsTab extends AbstractMoleculeArchiveTab implements
 
 		rootPane.getChildren().add(buildHotKeyTable());
 
-		Text bdvHeading = new Text("Bdv options");
-		bdvHeading.setFont(Font.font("Helvetica", FontWeight.NORMAL, 20));
-
-		rootPane.getChildren().add(bdvHeading);
-		VBox.setMargin(bdvHeading, new Insets(15, 15, 15, 15));
-
 		GridPane gridpane = new GridPane();
-
-		//N5 volatile view option
-		Label volatileLabel = new Label("Use N5/Zarr volatile view");
-		gridpane.add(volatileLabel, 0, 5);
-		GridPane.setMargin(volatileLabel, new Insets(5, 5, 5, 5));
-
-		ToggleSwitch volatileSwitch = new ToggleSwitch();
-		gridpane.add(volatileSwitch, 1, 5);
-		volatileSwitch.setSelected(prefService.getBoolean(SettingsTab.class,
-			"useN5VolatileViews", true));
-		volatileSwitch.selectedProperty().addListener((t, o, n) -> {
-			prefService.remove(SettingsTab.class, "useN5VolatileViews");
-			prefService.put(SettingsTab.class, "useN5VolatileViews", n);
-		});
-		GridPane.setMargin(volatileSwitch, new Insets(5, 5, 5, 5));
-
-		//BDV synchronize windows option
-		Label synBdvLabel = new Label("Activate synchronized BDV windows");
-		gridpane.add(synBdvLabel, 0, 6);
-		GridPane.setMargin(synBdvLabel, new Insets(5, 5, 5, 5));
-
-		ToggleSwitch synBdvSwitch = new ToggleSwitch();
-		gridpane.add(synBdvSwitch, 1, 6);
-		synBdvSwitch.setSelected(prefService.getBoolean(SettingsTab.class,
-				"activateSynchronizedBdvWindows", false));
-		synBdvSwitch.selectedProperty().addListener((t, o, n) -> {
-			prefService.remove(SettingsTab.class, "activateSynchronizedBdvWindows");
-			prefService.put(SettingsTab.class, "activateSynchronizedBdvWindows", n);
-		});
-		GridPane.setMargin(synBdvSwitch, new Insets(5, 5, 5, 5));
 
 		//Performance heading
 		Text performanceHeading = new Text("Performance");

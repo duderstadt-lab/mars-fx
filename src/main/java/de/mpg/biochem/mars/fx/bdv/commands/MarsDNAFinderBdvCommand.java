@@ -61,7 +61,6 @@ import org.scijava.ui.UIService;
 import org.scijava.widget.Button;
 
 import bdv.viewer.Source;
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
@@ -394,7 +393,6 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 			archive.getWindow().unlock();
 			final String lastUID = uids.get(uids.size() - 1);
 			Platform.runLater(() -> ((AbstractMoleculeArchiveFxFrame) archive.getWindow()).getMoleculesTab().setSelectedMolecule(lastUID));
-			bdvView.setMolecule(archive.get(lastUID));
 		}
 	}
 	
@@ -500,10 +498,6 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		return bdvView;
 	}
 
-	public void setMarsBdvFrame(MarsBdvFrame marsBdvFrame) {
-		setBdvView(marsBdvFrame);
-	}
-	
 	public void setArchive(MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive) {
 		this.archive = archive;
 	}

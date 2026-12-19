@@ -29,7 +29,6 @@
 package de.mpg.biochem.mars.fx.bdv.commands;
 
 import bdv.viewer.Source;
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.image.MarsImageUtils;
 import de.mpg.biochem.mars.image.Peak;
@@ -405,10 +404,6 @@ Initializable, Previewable
 		return bdvView;
 	}
 
-	public void setMarsBdvFrame(MarsBdvFrame marsBdvFrame) {
-		setBdvView(marsBdvFrame);
-	}
-	
 	public void setArchive(MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive) {
 		this.archive = archive;
 	}
