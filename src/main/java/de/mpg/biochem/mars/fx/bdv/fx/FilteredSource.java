@@ -134,6 +134,20 @@ class FilteredSource<V> implements Source<V> {
 		return isFiltered() ? new Loaded<>(loaded) : loaded;
 	}
 
+	/**
+	 * A source that stays as it is now and has every pixel present when it is
+	 * read.
+	 *
+	 * @param withFilter false for the source without its filter.
+	 */
+	Source<?> createLoadedSource(final boolean withFilter) {
+		if (loaded == null) return source;
+		if (!withFilter || !isFiltered()) return loaded;
+		final FilteredSource<?> copy = new FilteredSource<>(loaded, loaded, queue);
+		copy.setFilter(getFilter());
+		return copy;
+	}
+
 	@SuppressWarnings({ "unchecked", "rawtypes" })
 	private synchronized CachedCellImg<?, ?> getFiltered(final int t,
 		final int level)

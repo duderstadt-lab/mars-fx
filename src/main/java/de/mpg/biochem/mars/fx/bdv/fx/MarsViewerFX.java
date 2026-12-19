@@ -636,6 +636,20 @@ public class MarsViewerFX extends BorderPane {
 		requestRepaint();
 	}
 
+	/**
+	 * The image of a source with every pixel present when it is read, for
+	 * example to export it.
+	 *
+	 * @param filtered whether to apply the filter it is shown with.
+	 */
+	public Source<?> getLoadedSource(final SourceAndConverter<?> soc,
+		final boolean filtered)
+	{
+		final FilteredSource<?> source = filteredSources.get(soc);
+		return source == null ? soc.getSpimSource() : source.createLoadedSource(
+			filtered);
+	}
+
 	/** Adds a listener that is called when the filter of a source changes. */
 	public void addFilterListener(
 		final Consumer<SourceAndConverter<?>> listener)

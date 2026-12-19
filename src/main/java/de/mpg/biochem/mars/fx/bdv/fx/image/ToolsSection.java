@@ -87,6 +87,7 @@ class ToolsSection extends ImageSection {
 					command.setArchive(archive.get());
 					command.setSelectedObjectUID(pane.getSelectedMolecule().getUID());
 				});
+			addExport();
 			return;
 		}
 
@@ -110,11 +111,17 @@ class ToolsSection extends ImageSection {
 				});
 			addDrawingTools();
 		}
+		addExport();
 	}
 
-	/** True if there are no tools for this archive. */
-	boolean isEmpty() {
-		return box.getChildren().isEmpty();
+	private void addExport() {
+		final Button button = new Button("Export Region...");
+		button.setTooltip(new Tooltip(
+			"Select a region and open it as a normal ImageJ image"));
+		button.setMaxWidth(Double.MAX_VALUE);
+		button.setOnAction(e -> ExportDialog.open(pane, box.getScene()
+			.getWindow()));
+		box.getChildren().add(button);
 	}
 
 	@Override

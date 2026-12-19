@@ -304,13 +304,18 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 
 	/** Centers the view on the selected molecule, if its position is known. */
 	void centerOnMolecule() {
-		if (!moleculeView || !loaded.get() || molecule == null ||
-			locationSection == null) return;
-		double[] position = locationSection.getPosition(molecule);
-		if (position == null && archive.isDna()) position = DnaSection.getCenter(
-			molecule);
+		final double[] position = getMoleculePosition();
 		if (position != null) viewer.centerOn(position[0], position[1],
 			locationSection.getMagnification());
+	}
+
+	/** Position of the selected molecule, or null if it is not known. */
+	double[] getMoleculePosition() {
+		if (!moleculeView || !loaded.get() || molecule == null ||
+			locationSection == null) return null;
+		final double[] position = locationSection.getPosition(molecule);
+		return position == null && archive.isDna() ? DnaSection.getCenter(molecule)
+			: position;
 	}
 
 	// ---------------------------------------------------------------------
@@ -343,7 +348,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		if (archive.isObject()) sections.add(new ObjectSection(this));
 		if (archive.isDna()) sections.add(new DnaSection(this));
 		sections.add(locationSection);
-		if (!tools.isEmpty()) sections.add(tools);
+		sections.add(tools);
 		for (ImageSection section : sections) {
 			section.setSettings(sectionSettings.get(section.getTitle()));
 			section.install();
