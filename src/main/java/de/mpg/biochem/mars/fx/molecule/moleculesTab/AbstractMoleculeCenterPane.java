@@ -39,6 +39,7 @@ import org.scijava.Context;
 
 import org.kordamp.ikonli.material.Material;
 
+import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.event.InitializeMoleculeArchiveEvent;
 import de.mpg.biochem.mars.fx.event.MoleculeArchiveEvent;
 import de.mpg.biochem.mars.fx.event.MoleculeArchiveUnlockEvent;
@@ -71,11 +72,14 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 	protected Tab plotTab;
 	protected Tab moleculeDashboardTab;
 	protected Tab kymographTab;
+	protected Tab imageTab;
 
 	protected BorderPane dataTableContainer;
 	protected P plotPane;
 	protected MoleculeDashboard<M> moleculeDashboardPane;
 	protected KymographPane kymographPane;
+	// Shows the Bdv sources of the molecule's record, centred on the molecule.
+	protected MarsImagePane imagePane;
 
 	protected Set<List<String>> segmentTableNames;
 	protected Set<String> refreshedTabs;
@@ -113,8 +117,16 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 		kymographPane = new KymographPane(context);
 		kymographTab.setContent(kymographPane.getNode());
 
+		imageTab = new Tab();
+		imageTab.setText("Image");
+		imagePane = new MarsImagePane(context, true);
+		imageTab.setContent(imagePane);
+		imageTab.selectedProperty().addListener((ob, o, selected) -> imagePane
+			.setRendering(selected));
+
 		tabPane.getTabs().add(dataTableTab);
 		tabPane.getTabs().add(plotTab);
+		tabPane.getTabs().add(imageTab);
 		tabPane.getTabs().add(moleculeDashboardTab);
 		tabPane.getSelectionModel().select(dataTableTab);
 
@@ -149,6 +161,7 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 							.getArchive()));
 						moleculeDashboardPane.fireEvent(new InitializeMoleculeArchiveEvent(e
 							.getArchive()));
+						imagePane.setArchive(e.getArchive());
 						boolean figuresSupported = kymographPane.setArchive(e.getArchive());
 						// On close, leave the tabs alone: changing the selection here
 						// would refresh tabs while the archive is being torn down.
@@ -160,6 +173,7 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 						"MOLECULE_ARCHIVE_UNLOCK"))
 			{
 				plotPane.fireEvent(new MoleculeArchiveUnlockEvent(e.getArchive()));
+				imagePane.archiveUnlocked();
 				e.consume();
 			}
 					else if (e.getEventType().getName().equals(
@@ -177,6 +191,10 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 		});
 	}
 
+	public MarsImagePane getImagePane() {
+		return imagePane;
+	}
+
 	public void refreshSelectedTab() {
 		Tab selectedTab = tabPane.getSelectionModel().selectedItemProperty().get();
 		String tabName = selectedTab.getText();
@@ -186,6 +204,13 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 			plotPane.fireEvent(new MoleculeSelectionChangedEvent(null));
 			moleculeDashboardPane.fireEvent(new MoleculeSelectionChangedEvent(null));
 			if (selectedTab.equals(kymographTab)) kymographPane.refresh();
+			if (selectedTab.equals(imageTab)) imagePane.showMolecule(null);
+			return;
+		}
+
+		// Only loads what changed, for example if the Bdv sources were edited.
+		if (selectedTab.equals(imageTab)) {
+			imagePane.showMolecule(molecule);
 			return;
 		}
 
@@ -312,6 +337,11 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 			jGenerator.writeFieldName("moleculeDashboard");
 			moleculeDashboardPane.toJSON(jGenerator);
 		}, jParser -> moleculeDashboardPane.fromJSON(jParser));
+
+		setJsonField("imageViewer", jGenerator -> {
+			jGenerator.writeFieldName("imageViewer");
+			imagePane.toJSON(jGenerator);
+		}, jParser -> imagePane.fromJSON(jParser));
 
 		setJsonField("kymographPane", jGenerator -> jGenerator.writeStringField(
 			"kymographPane", kymographPane.getState()), jParser -> kymographPane

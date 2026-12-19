@@ -37,13 +37,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
+import net.imglib2.Interval;
 import net.imglib2.realtransform.AffineTransform3D;
+import net.imglib2.util.Intervals;
 
 import org.kordamp.ikonli.material.Material;
 import org.scijava.ui.behaviour.Behaviour;
@@ -57,6 +60,7 @@ import bdv.TransformEventHandler2D;
 import bdv.TransformState;
 import bdv.cache.CacheControl;
 import bdv.tools.brightness.ConverterSetup;
+import bdv.util.Bounds;
 import bdv.viewer.ConverterSetups;
 import bdv.viewer.DisplayMode;
 import bdv.viewer.Interpolation;
@@ -71,6 +75,7 @@ import bdv.viewer.render.PainterThread;
 import bdv.viewer.render.RenderTarget;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.util.FijiLuts;
@@ -78,6 +83,8 @@ import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Slider;
@@ -126,6 +133,7 @@ public class MarsViewerFX extends BorderPane {
 
 	private static final int MAX_CACHED_DISPLAY_IMAGES = 8;
 	private static final int FAST_TIME_STEP = 10;
+	private static final double HIT_TOLERANCE = 7;
 	private static final String INFO_STYLE =
 		"-fx-text-fill: white; -fx-background-color: rgba(0,0,0,0.45); -fx-padding: 1 6 1 6; -fx-font-family: monospace;";
 
@@ -155,6 +163,8 @@ public class MarsViewerFX extends BorderPane {
 	private final Map<String, Behaviour> behaviours = new HashMap<>();
 	private final List<Consumer<SourceAndConverter<?>>> lutListeners =
 		new CopyOnWriteArrayList<>();
+	private final List<Consumer<ConverterSetup>> sliderBoundsListeners =
+		new CopyOnWriteArrayList<>();
 
 	private final Pane canvasPane;
 	private final ImageView imageView;
@@ -169,6 +179,17 @@ public class MarsViewerFX extends BorderPane {
 	private final Label positionLabel = infoLabel();
 	private boolean mouseInside = false;
 
+	// Overlays, drawn at the position of the image on screen.
+	private final StackPane viewPane;
+	private final Canvas overlayCanvas = new Canvas();
+	private final List<ViewerOverlay> overlays = new ArrayList<>();
+	private final Map<MarsBdvOverlay, Java2DOverlay> java2DOverlays =
+		new HashMap<>();
+	private final AffineTransform3D shownTransform = new AffineTransform3D();
+	private ViewerMouseTool mouseTool;
+	private boolean mouseToolActive = false;
+	private Runnable cancelRegionSelection;
+
 	// Render-pixel size of the canvas, read by the painter thread.
 	private volatile int canvasWidth;
 	private volatile int canvasHeight;
@@ -182,7 +203,8 @@ public class MarsViewerFX extends BorderPane {
 	private volatile boolean disposed = false;
 	private boolean renderAtPhysicalPixels = false;
 	private double outputScale = 1;
-	private boolean fullViewPending = false;
+	// Position to show once the viewer has a size.
+	private Runnable pendingView;
 
 	private final AtomicBoolean displayRefreshPending = new AtomicBoolean();
 	private final Map<Long, DisplayImage> displayImages = new LinkedHashMap<Long, DisplayImage>(16, 0.75f, true) {
@@ -273,7 +295,11 @@ public class MarsViewerFX extends BorderPane {
 		statsLabel.setStyle(
 			"-fx-text-fill: white; -fx-background-color: rgba(0,0,0,0.6); -fx-padding: 2 6 2 6; -fx-font-size: 0.85em;");
 		statsLabel.relocate(6, 6);
-		canvasPane.getChildren().add(statsLabel);
+		overlayCanvas.setManaged(false);
+		overlayCanvas.setMouseTransparent(true);
+		overlayCanvas.widthProperty().bind(canvasPane.widthProperty());
+		overlayCanvas.heightProperty().bind(canvasPane.heightProperty());
+		canvasPane.getChildren().addAll(overlayCanvas, statsLabel);
 
 		messageLabel = new Label();
 		messageLabel.setMouseTransparent(true);
@@ -287,9 +313,10 @@ public class MarsViewerFX extends BorderPane {
 		positionBox.setMouseTransparent(true);
 		positionBox.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
 		final Insets infoMargin = new Insets(6);
-		final StackPane viewPane = new StackPane(canvasPane, positionBox, messageLabel);
+		viewPane = new StackPane(canvasPane, positionBox, messageLabel);
 		StackPane.setAlignment(positionBox, Pos.TOP_RIGHT);
 		StackPane.setMargin(positionBox, infoMargin);
+		viewPane.setMinSize(0, 0);
 		setCenter(viewPane);
 
 		// Time bar
@@ -395,19 +422,71 @@ public class MarsViewerFX extends BorderPane {
 		MarsBdvFrame.initBrightness(0.001, 0.999, state, converterSetups);
 	}
 
+	/**
+	 * Same as {@link #initBrightness()}, with the histogram of another version of
+	 * the current source. The volatile sources shown have no pixels until they
+	 * are loaded, so this is the one to use right after {@link #setSources}.
+	 *
+	 * @param source fully loaded version of the current source.
+	 */
+	public void initBrightness(final Source<?> source) {
+		final Bounds range = MarsBdvFrame.estimateSourceRange(source, state
+			.getCurrentTimepoint(), 0.001, 0.999);
+		for (ConverterSetup setup : getConverterSetupList())
+			setup.setDisplayRange(range.getMinBound(), range.getMaxBound());
+	}
+
 	/** Shows the whole current source, centred, once the viewer has a size. */
 	public void setFullView() {
+		showWhenSized(() -> state.setViewerTransform(fullViewTransform()));
+	}
+
+	/**
+	 * Centres the view on a position, once the viewer has a size. May be called
+	 * from any thread.
+	 *
+	 * @param x global X.
+	 * @param y global Y.
+	 * @param magnification zoom, relative to the full view.
+	 */
+	public void centerOn(final double x, final double y,
+		final double magnification)
+	{
+		showWhenSized(() -> {
+			final AffineTransform3D transform = fullViewTransform();
+			transform.scale(magnification);
+			final double[] target = new double[3];
+			transform.apply(new double[] { x, y, 0 }, target);
+			transform.set(transform.get(0, 3) - target[0] + canvasWidth / 2.0, 0, 3);
+			transform.set(transform.get(1, 3) - target[1] + canvasHeight / 2.0, 1,
+				3);
+			state.setViewerTransform(transform);
+		});
+	}
+
+	private AffineTransform3D fullViewTransform() {
+		return MarsBdvFrame.initTransform(canvasWidth, canvasHeight, false, state);
+	}
+
+	private void showWhenSized(final Runnable view) {
 		if (!Platform.isFxApplicationThread()) {
-			Platform.runLater(this::setFullView);
+			Platform.runLater(() -> showWhenSized(view));
 			return;
 		}
-		if (canvasWidth <= 0 || canvasHeight <= 0) {
-			fullViewPending = true;
-			return;
-		}
-		fullViewPending = false;
-		state.setViewerTransform(MarsBdvFrame.initTransform(canvasWidth,
-			canvasHeight, false, state));
+		pendingView = null;
+		if (canvasWidth <= 0 || canvasHeight <= 0) pendingView = view;
+		else view.run();
+	}
+
+	/** The region in view in global coordinates. May be called from any thread. */
+	public Interval getVisibleRegion() {
+		final AffineTransform3D transform = state.getViewerTransform();
+		final double[] min = new double[3];
+		final double[] max = new double[3];
+		transform.applyInverse(min, new double[3]);
+		transform.applyInverse(max, new double[] { canvasWidth, canvasHeight, 0 });
+		return Intervals.createMinMax((long) min[0], (long) min[1], (long) max[0],
+			(long) max[1]);
 	}
 
 	public SynchronizedViewerState state() {
@@ -455,6 +534,20 @@ public class MarsViewerFX extends BorderPane {
 	/** Adds a listener that is called when the LUT of a source changes. */
 	public void addLutListener(final Consumer<SourceAndConverter<?>> listener) {
 		lutListeners.add(listener);
+	}
+
+	/** Sets the lowest and highest value of the range slider of a source. */
+	public void setSliderBounds(final ConverterSetup setup,
+		final Bounds bounds)
+	{
+		if (bounds.equals(converterSetups.getBounds().getBounds(setup))) return;
+		converterSetups.getBounds().setBounds(setup, bounds);
+		sliderBoundsListeners.forEach(listener -> listener.accept(setup));
+	}
+
+	/** Adds a listener that is called when slider bounds are set. */
+	public void addSliderBoundsListener(final Consumer<ConverterSetup> listener) {
+		sliderBoundsListeners.add(listener);
 	}
 
 	/** The converter setup of each source, in source order. */
@@ -523,6 +616,10 @@ public class MarsViewerFX extends BorderPane {
 		state.clearSources();
 		renderResultBuffer.clear();
 		Platform.runLater(() -> {
+			if (cancelRegionSelection != null) cancelRegionSelection.run();
+			java2DOverlays.values().forEach(Java2DOverlay::dispose);
+			java2DOverlays.clear();
+			overlays.clear();
 			imageView.setImage(null);
 			displayImages.clear();
 		});
@@ -574,6 +671,7 @@ public class MarsViewerFX extends BorderPane {
 			h = result.getHeight();
 			if (w <= 0 || h <= 0) return;
 			scaleFactor = result.getScaleFactor();
+			shownTransform.set(result.getViewerTransform());
 			display = getDisplayImage(w, h);
 			display.pixelBuffer.updateBuffer(pb -> {
 				result.copyTo(display.pixels);
@@ -596,6 +694,7 @@ public class MarsViewerFX extends BorderPane {
 		if (statsLabel.isVisible()) statsLabel.setText(String.format(
 			"%d×%d @ %.2f · %.1f ms · full res %.1f ms", w, h, scaleFactor,
 			lastPaintMillis, fullResolutionPaintMillis));
+		repaintOverlays();
 		updatePositionLabel();
 	}
 
@@ -655,6 +754,135 @@ public class MarsViewerFX extends BorderPane {
 	}
 
 	// ---------------------------------------------------------------------
+	// Overlays and tools. JavaFX thread only unless noted.
+
+	public void addOverlay(final ViewerOverlay overlay) {
+		if (!overlays.contains(overlay)) overlays.add(overlay);
+		repaintOverlays();
+	}
+
+	public void removeOverlay(final ViewerOverlay overlay) {
+		overlays.remove(overlay);
+		repaintOverlays();
+	}
+
+	/** Shows the overlay of a command. May be called from any thread. */
+	public void addOverlay(final MarsBdvOverlay overlay) {
+		Platform.runLater(() -> {
+			if (disposed || java2DOverlays.containsKey(overlay)) return;
+			final double pixelScale = getScene() == null || getScene()
+				.getWindow() == null ? 1 : getScene().getWindow().getRenderScaleX();
+			final Java2DOverlay java2DOverlay = new Java2DOverlay(overlay,
+				pixelScale, this::repaintOverlays);
+			java2DOverlays.put(overlay, java2DOverlay);
+			addOverlay(java2DOverlay);
+		});
+	}
+
+	/** Removes the overlay of a command. May be called from any thread. */
+	public void removeOverlay(final MarsBdvOverlay overlay) {
+		Platform.runLater(() -> {
+			final Java2DOverlay java2DOverlay = java2DOverlays.remove(overlay);
+			if (java2DOverlay == null) return;
+			java2DOverlay.dispose();
+			removeOverlay(java2DOverlay);
+		});
+	}
+
+	/**
+	 * Draws the overlays of commands again, for example because their settings
+	 * changed. May be called from any thread.
+	 */
+	public void updateCommandOverlays() {
+		Platform.runLater(() -> {
+			java2DOverlays.values().forEach(Java2DOverlay::invalidate);
+			repaintOverlays();
+		});
+	}
+
+	/** Draws the overlays again over the image on screen. */
+	public void repaintOverlays() {
+		final GraphicsContext gc = overlayCanvas.getGraphicsContext2D();
+		final double w = overlayCanvas.getWidth();
+		final double h = overlayCanvas.getHeight();
+		gc.clearRect(0, 0, w, h);
+		if (disposed || w <= 0 || h <= 0 || state.getSources().isEmpty()) return;
+
+		final AffineTransform3D transform = shownTransform.copy();
+		transform.scale(1 / outputScale);
+		final ViewerOverlay.ViewPosition view = new ViewerOverlay.ViewPosition(
+			transform, state.getCurrentTimepoint(), w, h);
+		for (ViewerOverlay overlay : new ArrayList<>(overlays)) {
+			gc.save();
+			try {
+				overlay.draw(gc, view);
+			}
+			finally {
+				gc.restore();
+			}
+		}
+	}
+
+	/** Sets the tool that gets mouse events first, or null for none. */
+	public void setMouseTool(final ViewerMouseTool tool) {
+		mouseTool = tool;
+		mouseToolActive = false;
+	}
+
+	/**
+	 * Lets the user select a region with a box over the image. May be called
+	 * from any thread.
+	 *
+	 * @param initial the region to start with, in global coordinates.
+	 * @param range the selection is kept inside this region.
+	 * @return completes with the region, or null if the user cancels.
+	 */
+	public CompletableFuture<Interval> selectRegion(final Interval initial,
+		final Interval range)
+	{
+		final CompletableFuture<Interval> selection = new CompletableFuture<>();
+		Platform.runLater(() -> {
+			if (disposed) {
+				selection.complete(null);
+				return;
+			}
+			if (cancelRegionSelection != null) cancelRegionSelection.run();
+
+			final RegionBox box = new RegionBox(initial, range,
+				this::repaintOverlays);
+			final Button use = new Button("Use region");
+			final Button cancel = new Button("Cancel");
+			final Label hint = new Label("Drag the box or its corners");
+			hint.setStyle("-fx-text-fill: white;");
+			final HBox bar = new HBox(8, hint, use, cancel);
+			bar.setAlignment(Pos.CENTER);
+			bar.setPadding(new Insets(6, 10, 6, 10));
+			bar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+			bar.setStyle(
+				"-fx-background-color: rgba(0,0,0,0.7); -fx-background-radius: 6;");
+			StackPane.setAlignment(bar, Pos.BOTTOM_CENTER);
+			StackPane.setMargin(bar, new Insets(10));
+
+			final ViewerMouseTool previousTool = mouseTool;
+			final Consumer<Interval> finish = region -> {
+				cancelRegionSelection = null;
+				viewPane.getChildren().remove(bar);
+				setMouseTool(previousTool);
+				removeOverlay(box);
+				selection.complete(region);
+			};
+			cancelRegionSelection = () -> finish.accept(null);
+			use.setOnAction(e -> finish.accept(box.getInterval()));
+			cancel.setOnAction(e -> finish.accept(null));
+
+			viewPane.getChildren().add(bar);
+			addOverlay(box);
+			setMouseTool(box);
+		});
+		return selection;
+	}
+
+	// ---------------------------------------------------------------------
 	// Text over the image
 
 	private void updateTimepointLabel() {
@@ -703,7 +931,7 @@ public class MarsViewerFX extends BorderPane {
 		canvasHeight = h;
 		transformEventHandler.setCanvasSize(w, h, !firstSize);
 
-		if (fullViewPending) setFullView();
+		if (pendingView != null) showWhenSized(pendingView);
 		requestRepaint();
 	}
 
@@ -711,7 +939,12 @@ public class MarsViewerFX extends BorderPane {
 	// Input
 
 	private void installInputHandlers() {
-		canvasPane.addEventHandler(MouseEvent.MOUSE_MOVED, this::updateMouse);
+		canvasPane.addEventHandler(MouseEvent.MOUSE_MOVED, e -> {
+			updateMouse(e);
+			if (mouseTool == null) return;
+			final double[] position = mousePosition();
+			mouseTool.moved(position[0], position[1]);
+		});
 
 		canvasPane.addEventHandler(MouseEvent.MOUSE_EXITED, e -> {
 			mouseInside = false;
@@ -721,7 +954,19 @@ public class MarsViewerFX extends BorderPane {
 		canvasPane.addEventHandler(MouseEvent.MOUSE_PRESSED, e -> {
 			canvasPane.requestFocus();
 			updateMouse(e);
-			if (activeDrag != null) return;
+			if (activeDrag != null || mouseToolActive) return;
+			if (mouseTool != null && e.getButton() == MouseButton.PRIMARY) {
+				final double[] position = mousePosition();
+				final double tolerance = HIT_TOLERANCE * outputScale / Math.hypot(state
+					.getViewerTransform().get(0, 0), state.getViewerTransform().get(1,
+						0));
+				mouseToolActive = mouseTool.pressed(position[0], position[1],
+					tolerance);
+				if (mouseToolActive) {
+					e.consume();
+					return;
+				}
+			}
 			if (e.getButton() != MouseButton.PRIMARY && e
 				.getButton() != MouseButton.SECONDARY && e
 					.getButton() != MouseButton.MIDDLE) return;
@@ -736,12 +981,17 @@ public class MarsViewerFX extends BorderPane {
 
 		canvasPane.addEventHandler(MouseEvent.MOUSE_DRAGGED, e -> {
 			updateMouse(e);
-			if (activeDrag != null) activeDrag.drag(mouseX, mouseY);
+			if (mouseToolActive) {
+				final double[] position = mousePosition();
+				mouseTool.dragged(position[0], position[1]);
+			}
+			else if (activeDrag != null) activeDrag.drag(mouseX, mouseY);
 			e.consume();
 		});
 
 		canvasPane.addEventHandler(MouseEvent.MOUSE_RELEASED, e -> {
 			updateMouse(e);
+			if (e.getButton() == MouseButton.PRIMARY) mouseToolActive = false;
 			if (activeDrag != null) {
 				activeDrag.end(mouseX, mouseY);
 				activeDrag = null;
@@ -886,6 +1136,10 @@ public class MarsViewerFX extends BorderPane {
 				break;
 			case CURRENT_GROUP_CHANGED:
 			case GROUP_NAME_CHANGED:
+				break;
+			case NUM_SOURCES_CHANGED:
+				Platform.runLater(this::repaintOverlays);
+				requestRepaint();
 				break;
 			default:
 				requestRepaint();

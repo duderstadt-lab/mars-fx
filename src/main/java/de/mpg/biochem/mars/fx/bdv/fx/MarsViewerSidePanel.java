@@ -97,6 +97,7 @@ public class MarsViewerSidePanel extends BorderPane {
 
 	private final MarsViewerFX viewer;
 	private final List<TitledPane> sections = new ArrayList<>();
+	private final VBox sectionsBox = new VBox();
 
 	// Sources
 	private final VBox sourceRows = new VBox(2);
@@ -135,8 +136,6 @@ public class MarsViewerSidePanel extends BorderPane {
 		addSection("Sources", sourcesBox);
 		addSection("Display", buildDisplaySection());
 
-		final VBox sectionsBox = new VBox();
-		sectionsBox.getChildren().addAll(sections);
 		final ScrollPane scrollPane = new ScrollPane(sectionsBox);
 		scrollPane.setFitToWidth(true);
 		scrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
@@ -149,6 +148,8 @@ public class MarsViewerSidePanel extends BorderPane {
 			setup -> Platform.runLater(() -> setupChanged(setup)));
 		viewer.addInterpolationListener(() -> Platform.runLater(
 			this::updateDisplayControls));
+		viewer.addSliderBoundsListener(setup -> Platform.runLater(
+			() -> setupChanged(setup)));
 		viewer.addLutListener(soc -> Platform.runLater(() -> lutChanged(soc)));
 
 		rebuildSourceRows();
@@ -160,11 +161,13 @@ public class MarsViewerSidePanel extends BorderPane {
 		return sections;
 	}
 
-	private void addSection(final String title, final Node content) {
+	/** Adds an expandable section below the existing ones. */
+	public void addSection(final String title, final Node content) {
 		final TitledPane pane = new TitledPane(title, content);
 		pane.setAnimated(false);
 		pane.setExpanded(true);
 		sections.add(pane);
+		sectionsBox.getChildren().add(pane);
 	}
 
 	// ---------------------------------------------------------------------
@@ -472,8 +475,8 @@ public class MarsViewerSidePanel extends BorderPane {
 		}
 		// Typed values outside the slider widen it, as in BigDataViewer.
 		final Bounds b = bounds().getBounds(setup);
-		if (min < b.getMinBound() || max > b.getMaxBound()) bounds().setBounds(
-			setup, new Bounds(Math.min(min, b.getMinBound()), Math.max(max, b
+		if (min < b.getMinBound() || max > b.getMaxBound()) viewer
+			.setSliderBounds(setup, new Bounds(Math.min(min, b.getMinBound()), Math.max(max, b
 				.getMaxBound())));
 		setup.setDisplayRange(min, max);
 		updateRangeEditor();
@@ -490,7 +493,7 @@ public class MarsViewerSidePanel extends BorderPane {
 			updateRangeEditor();
 			return;
 		}
-		bounds().setBounds(setup, new Bounds(low, high));
+		viewer.setSliderBounds(setup, new Bounds(low, high));
 		// Keep the display range inside the new bounds.
 		final double min = Math.max(low, Math.min(high, setup
 			.getDisplayRangeMin()));

@@ -29,27 +29,14 @@
 
 package de.mpg.biochem.mars.fx.molecule.metadataTab;
 
-import java.io.IOException;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicLong;
 
 import org.scijava.Context;
 import org.scijava.plugin.Parameter;
 
 import org.kordamp.ikonli.material.Material;
 
-import com.fasterxml.jackson.core.JsonToken;
-
-import bdv.tools.brightness.ConverterSetup;
-import bdv.viewer.SourceAndConverter;
-import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
-import de.mpg.biochem.mars.fx.bdv.SourceDisplaySettings;
-import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
-import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFXPane;
+import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.editor.LogPane;
 import de.mpg.biochem.mars.fx.event.InitializeMoleculeArchiveEvent;
 import de.mpg.biochem.mars.fx.event.MetadataEvent;
@@ -86,19 +73,9 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 	protected Tab BdvTab;
 	protected BdvViewTable bdvViewTable;
 
-	// Image tab: a JavaFX BigDataViewer display of the selected record's Bdv
-	// sources. The viewer and its threads are created the first time the tab
-	// is selected.
+	// Shows the selected record's Bdv sources.
 	protected Tab imageTab;
-	protected MarsViewerFXPane imageViewerPane;
-	protected MarsViewerFX imageViewer;
-	// Colour and display range by source name, saved in the rover file.
-	protected final Map<String, SourceDisplaySettings> imageDisplaySettings =
-		new LinkedHashMap<>();
-	protected boolean imageSidePanelVisible = true;
-	protected MarsBdvSources<?> imageSources;
-	protected ExecutorService imageLoader;
-	protected final AtomicLong imageLoadGeneration = new AtomicLong();
+	protected MarsImagePane imagePane;
 
 	protected HashSet<String> refreshedTabs;
 
@@ -131,9 +108,10 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 
 		imageTab = new Tab();
 		imageTab.setText("Image");
-		imageTab.selectedProperty().addListener((ob, o, selected) -> {
-			if (imageViewer != null) imageViewer.setRendering(selected);
-		});
+		imagePane = new MarsImagePane(context, false);
+		imageTab.setContent(imagePane);
+		imageTab.selectedProperty().addListener((ob, o, selected) -> imagePane
+			.setRendering(selected));
 		tabPane.getTabs().add(imageTab);
 
 		logTab = new Tab();
@@ -176,7 +154,7 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 						marsMetadataDashboardPane.fireEvent(
 							new InitializeMoleculeArchiveEvent(e.getArchive()));
 						if (e.getArchive() == null) marsMetadata = null;
-						resetImageViewer(e.getArchive() == null);
+						imagePane.setArchive(e.getArchive());
 						e.consume();
 					}
 				}
@@ -188,18 +166,25 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		});
 	}
 
+	public MarsImagePane getImagePane() {
+		return imagePane;
+	}
+
 	public void refreshSelectedTab() {
 		Tab selectedTab = tabPane.getSelectionModel().selectedItemProperty().get();
 		String tabName = selectedTab.getText();
+
+		// Only loads what changed, for example if the Bdv sources were edited.
+		if (selectedTab.equals(imageTab)) {
+			imagePane.showMetadata(marsMetadata);
+			return;
+		}
 
 		// Tab has already been refreshed
 		if (refreshedTabs.contains(tabName)) return;
 
 		if (selectedTab.equals(OMETab)) {
 			loadOMEMetadata();
-		}
-		else if (selectedTab.equals(imageTab)) {
-			loadImage();
 		}
 		else if (selectedTab.equals(logTab)) {
 			loadLog();
@@ -212,135 +197,6 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 
 		}
 		refreshedTabs.add(tabName);
-	}
-
-	/**
-	 * Shows the Bdv sources of the selected record in the Image tab. Sources are
-	 * opened on a background thread; if the selection changes meanwhile, the
-	 * stale result is dropped.
-	 */
-	@SuppressWarnings({ "rawtypes", "unchecked" })
-	protected void loadImage() {
-		// Nothing to show: don't start the viewer's threads (this also keeps a
-		// closing archive window from recreating a disposed viewer).
-		if (marsMetadata == null && imageViewer == null) return;
-
-		if (imageViewer == null) {
-			imageViewerPane = new MarsViewerFXPane();
-			imageViewerPane.setSidePanelVisible(imageSidePanelVisible);
-			imageViewerPane.sidePanelVisibleProperty().addListener((ob, o,
-				visible) -> imageSidePanelVisible = visible);
-			imageViewer = imageViewerPane.getViewer();
-			imageViewer.setShowRenderStats(false);
-			imageViewer.setRendering(imageTab.isSelected());
-			imageTab.setContent(imageViewerPane);
-		}
-		// Keep the settings of the record shown so far.
-		captureImageDisplaySettings();
-		if (imageSources == null) imageSources = new MarsBdvSources(true);
-		if (imageLoader == null) imageLoader = Executors.newSingleThreadExecutor(
-			r -> {
-				Thread thread = new Thread(r, "Mars image tab loader");
-				thread.setDaemon(true);
-				return thread;
-			});
-
-		final long generation = imageLoadGeneration.incrementAndGet();
-		final MarsMetadata meta = marsMetadata;
-		final MarsViewerFX viewer = imageViewer;
-		final MarsBdvSources<?> sources = imageSources;
-
-		if (meta == null || meta.getBdvSources() == null || meta.getBdvSources()
-			.isEmpty())
-		{
-			viewer.clearSources();
-			viewer.setMessage(meta == null ? null
-				: "No Bdv sources for this record.\nAdd them in the Bdv Sources tab.");
-			return;
-		}
-
-		viewer.setMessage("Loading...");
-		imageLoader.submit(() -> {
-			try {
-				sources.load(meta);
-			}
-			catch (IOException | RuntimeException e) {
-				e.printStackTrace();
-				if (generation == imageLoadGeneration.get()) {
-					viewer.clearSources();
-					viewer.setMessage("Could not open the Bdv sources:\n" + e
-						.getMessage());
-				}
-				return;
-			}
-			if (generation != imageLoadGeneration.get()) return;
-
-			viewer.setSources((java.util.List) sources.getViewSources(meta
-				.getUID()), sources.getNumTimePoints(meta.getUID()));
-			viewer.initBrightness();
-			applyImageDisplaySettings(viewer);
-			viewer.setFullView();
-			viewer.setMessage(null);
-		});
-	}
-
-	/**
-	 * Drops the Image tab's cached sources, for example when a new archive is
-	 * loaded. With {@code dispose} the viewer's threads are also stopped, as
-	 * when the archive window closes.
-	 */
-	protected void resetImageViewer(boolean dispose) {
-		imageLoadGeneration.incrementAndGet();
-		if (imageViewer != null) {
-			if (dispose) {
-				captureImageDisplaySettings();
-				imageViewer.dispose();
-				imageViewer = null;
-				imageViewerPane = null;
-				imageTab.setContent(null);
-			}
-			else {
-				captureImageDisplaySettings();
-				imageViewer.clearSources();
-			}
-		}
-		if (imageSources != null) {
-			final MarsBdvSources<?> sources = imageSources;
-			imageSources = null;
-			if (imageLoader != null) imageLoader.submit(sources::close);
-			else sources.close();
-		}
-		if (dispose && imageLoader != null) {
-			imageLoader.shutdown();
-			imageLoader = null;
-		}
-	}
-
-	/** Stores the colour and display range of the sources shown. */
-	protected void captureImageDisplaySettings() {
-		if (imageViewer == null) return;
-		for (SourceAndConverter<?> soc : imageViewer.state().getSources()) {
-			ConverterSetup setup = imageViewer.getConverterSetups()
-				.getConverterSetup(soc);
-			if (setup == null) continue;
-			String name = soc.getSpimSource().getName();
-			SourceDisplaySettings settings = new SourceDisplaySettings(name, setup);
-			settings.lut = imageViewer.getLutName(soc);
-			imageDisplaySettings.put(name, settings);
-		}
-	}
-
-	/** Restores saved colours and display ranges by source name. */
-	protected void applyImageDisplaySettings(MarsViewerFX viewer) {
-		for (SourceAndConverter<?> soc : viewer.state().getSources()) {
-			SourceDisplaySettings settings = imageDisplaySettings.get(soc
-				.getSpimSource().getName());
-			ConverterSetup setup = viewer.getConverterSetups().getConverterSetup(
-				soc);
-			if (settings == null || setup == null) continue;
-			settings.applyTo(setup);
-			viewer.setLut(soc, settings.lut);
-		}
 	}
 
 	protected void loadOMEMetadata() {
@@ -357,32 +213,9 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		}, jParser -> marsMetadataDashboardPane.fromJSON(jParser));
 
 		setJsonField("imageViewer", jGenerator -> {
-			captureImageDisplaySettings();
-			jGenerator.writeObjectFieldStart("imageViewer");
-			jGenerator.writeBooleanField("sidePanel", imageSidePanelVisible);
-			jGenerator.writeArrayFieldStart("sources");
-			for (SourceDisplaySettings settings : imageDisplaySettings.values())
-				settings.toJSON(jGenerator);
-			jGenerator.writeEndArray();
-			jGenerator.writeEndObject();
-		}, jParser -> {
-			while (jParser.nextToken() != JsonToken.END_OBJECT) {
-				String field = jParser.getCurrentName();
-				jParser.nextToken();
-				if ("sidePanel".equals(field)) {
-					imageSidePanelVisible = jParser.getBooleanValue();
-					if (imageViewerPane != null) imageViewerPane.setSidePanelVisible(
-						imageSidePanelVisible);
-				}
-				else if ("sources".equals(field)) {
-					while (jParser.nextToken() != JsonToken.END_ARRAY) {
-						SourceDisplaySettings settings = new SourceDisplaySettings(jParser);
-						imageDisplaySettings.put(settings.name, settings);
-					}
-				}
-				else jParser.skipChildren();
-			}
-		});
+			jGenerator.writeFieldName("imageViewer");
+			imagePane.toJSON(jGenerator);
+		}, jParser -> imagePane.fromJSON(jParser));
 
 		/*
 		 * 

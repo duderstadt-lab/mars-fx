@@ -30,6 +30,7 @@
 package de.mpg.biochem.mars.fx.bdv;
 
 import java.io.IOException;
+import java.util.Objects;
 
 import com.fasterxml.jackson.core.JsonParser;
 
@@ -49,6 +50,10 @@ public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 	public double min, max;
 	/** LUT used instead of the colour, or null. Only in the JavaFX viewer. */
 	public String lut;
+	/** Ends of the range slider, or null. Only in the JavaFX viewer. */
+	public Double sliderMin, sliderMax;
+	/** Whether the source is shown, or null. Only in the JavaFX viewer. */
+	public Boolean visible;
 
 	public SourceDisplaySettings(JsonParser jParser) throws IOException {
 		super();
@@ -60,6 +65,14 @@ public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 		this.color = converterSetup.getColor().get();
 		this.min = converterSetup.getDisplayRangeMin();
 		this.max = converterSetup.getDisplayRangeMax();
+	}
+
+	/** Whether a source looks the same with the other settings. */
+	public boolean sameAs(final SourceDisplaySettings other) {
+		return other != null && color == other.color && min == other.min &&
+			max == other.max && Objects.equals(lut, other.lut) && Objects.equals(
+				sliderMin, other.sliderMin) && Objects.equals(sliderMax,
+					other.sliderMax) && Objects.equals(visible, other.visible);
 	}
 
 	/** Applies the colour and display range to a converter setup. */
@@ -86,6 +99,20 @@ public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 
 		setJsonField("max", jGenerator -> jGenerator.writeNumberField("max", max),
 			jParser -> max = jParser.getDoubleValue());
+
+		setJsonField("sliderMin", jGenerator -> {
+			if (sliderMin != null) jGenerator.writeNumberField("sliderMin",
+				sliderMin);
+		}, jParser -> sliderMin = jParser.getDoubleValue());
+
+		setJsonField("sliderMax", jGenerator -> {
+			if (sliderMax != null) jGenerator.writeNumberField("sliderMax",
+				sliderMax);
+		}, jParser -> sliderMax = jParser.getDoubleValue());
+
+		setJsonField("visible", jGenerator -> {
+			if (visible != null) jGenerator.writeBooleanField("visible", visible);
+		}, jParser -> visible = jParser.getBooleanValue());
 
 	}
 }

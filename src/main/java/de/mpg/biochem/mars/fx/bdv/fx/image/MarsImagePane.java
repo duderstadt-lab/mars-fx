@@ -1,0 +1,705 @@
+/*-
+ * #%L
+ * JavaFX GUI for processing single-molecule TIRF and FMT data in the Structure and Dynamics of Molecular Machines research group.
+ * %%
+ * Copyright (C) 2018 - 2026 Karl Duderstadt
+ * %%
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ * 
+ * 1. Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ * 
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ * #L%
+ */
+package de.mpg.biochem.mars.fx.bdv.fx.image;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+import net.imglib2.Interval;
+
+import org.scijava.Context;
+
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+
+import bdv.tools.brightness.ConverterSetup;
+import bdv.util.Bounds;
+import bdv.viewer.Source;
+import bdv.viewer.SourceAndConverter;
+import bdv.viewer.ViewerStateChange;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
+import de.mpg.biochem.mars.fx.bdv.SourceDisplaySettings;
+import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
+import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFXPane;
+import de.mpg.biochem.mars.metadata.MarsBdvSource;
+import de.mpg.biochem.mars.metadata.MarsMetadata;
+import de.mpg.biochem.mars.molecule.DnaMoleculeArchive;
+import de.mpg.biochem.mars.molecule.Molecule;
+import de.mpg.biochem.mars.molecule.MoleculeArchive;
+import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
+import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
+import de.mpg.biochem.mars.molecule.SingleMoleculeArchive;
+import de.mpg.biochem.mars.object.ObjectArchive;
+import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.paint.Color;
+
+/**
+ * Content of the Image tabs: a JavaFX BigDataViewer display of the Bdv sources
+ * of a metadata record, with sections for overlays and tools in its side panel.
+ * In the Metadata tab it shows the selected record. In the Molecules tab it
+ * shows the record of the selected molecule, centred on the molecule.
+ * <p>
+ * The viewer and its threads are created the first time something is shown.
+ * Methods must be called on the JavaFX thread, except for those of
+ * {@link MarsBdvView}, which the commands call from other threads.
+ */
+public class MarsImagePane extends BorderPane implements MarsBdvView {
+
+	static final Color OVERLAY_COLOR = Color.rgb(255, 204, 0);
+
+	private final Context context;
+	private final boolean moleculeView;
+
+	private MarsViewerFXPane viewerPane;
+	private MarsViewerFX viewer;
+	private final List<ImageSection> sections = new ArrayList<>();
+	private LocationSection locationSection;
+	private boolean rendering = false;
+
+	private volatile Archive archive;
+	private volatile MarsBdvSources<?> sources;
+	private volatile String metaUID;
+	private volatile Molecule molecule;
+	// The sources shown and those opened for each record, as JSON, to notice
+	// when they are edited.
+	private String shownSources;
+	private final Map<String, String> openedSources = new HashMap<>();
+	// Look up the record again, even if its UID did not change.
+	private boolean checkRecord = true;
+	private final ReadOnlyBooleanWrapper loaded = new ReadOnlyBooleanWrapper(
+		false);
+	private final ReadOnlyBooleanWrapper moleculeSelected =
+		new ReadOnlyBooleanWrapper(false);
+
+	private ExecutorService loader;
+	private ExecutorService background;
+	private final AtomicLong loadGeneration = new AtomicLong();
+
+	// Saved with the archive window.
+	private boolean sidePanelVisible = true;
+	private SourceSettings sourceSettings = new SourceSettings();
+	private boolean applyingSourceSettings = false;
+	private final Map<String, Map<String, String>> sectionSettings =
+		new LinkedHashMap<>();
+
+	/**
+	 * @param context the context, for the commands.
+	 * @param moleculeView true for the Molecules tab, false for the Metadata tab.
+	 */
+	public MarsImagePane(final Context context, final boolean moleculeView) {
+		this.context = context;
+		this.moleculeView = moleculeView;
+		sourceSettings.addListener(this::sourceSettingsChanged);
+	}
+
+	/**
+	 * Uses the source settings (colour, LUT, display range and visibility) of
+	 * another pane from now on, so a change in one is shown in both. Must be
+	 * called before anything is shown.
+	 */
+	public void shareSourceSettings(final MarsImagePane other) {
+		sourceSettings = other.sourceSettings;
+		sourceSettings.addListener(this::sourceSettingsChanged);
+	}
+
+	// ---------------------------------------------------------------------
+	// What to show
+
+	/**
+	 * Sets the archive, or null when its window closes. Stops the viewer's
+	 * threads and closes the sources shown so far.
+	 */
+	public void setArchive(
+		final MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> newArchive)
+	{
+		disposeViewer();
+		archive = newArchive == null ? null : new Archive(newArchive);
+	}
+
+	/** Pauses rendering while the tab is not selected. */
+	public void setRendering(final boolean rendering) {
+		this.rendering = rendering;
+		if (viewer != null) viewer.setRendering(rendering);
+		// The sources may be edited in the meantime.
+		if (!rendering) checkRecord = true;
+	}
+
+	/** Looks up the record again the next time something is shown. */
+	public void archiveUnlocked() {
+		checkRecord = true;
+	}
+
+	/** Shows the sources of a metadata record, or nothing if it is null. */
+	public void showMetadata(final MarsMetadata metadata) {
+		// Nothing to show: don't start the viewer's threads (this also keeps a
+		// closing archive window from creating a new viewer).
+		if (archive == null || (metadata == null && viewer == null)) return;
+		createViewer();
+		if (metadata == null) showNothing(null);
+		else showRecord(metadata);
+		sections.forEach(ImageSection::recordChanged);
+	}
+
+	/** Shows a molecule in the image of its record, or nothing if it is null. */
+	public void showMolecule(final Molecule newMolecule) {
+		if (archive == null || (newMolecule == null && viewer == null)) return;
+		createViewer();
+
+		final boolean sameMolecule = newMolecule != null && molecule != null &&
+			newMolecule.getUID().equals(molecule.getUID());
+		molecule = newMolecule;
+		moleculeSelected.set(newMolecule != null);
+		if (newMolecule == null) showNothing(null);
+		else {
+			boolean loading = false;
+			if (checkRecord || !newMolecule.getMetadataUID().equals(metaUID)) {
+				final MarsMetadata metadata = archive.get().getMetadata(newMolecule
+					.getMetadataUID());
+				if (metadata == null) showNothing(
+					"The metadata record of this molecule is not in the archive.");
+				else loading = showRecord(metadata);
+			}
+			// Otherwise centred once loaded.
+			if (!loading && !sameMolecule) centerOnMolecule();
+		}
+		sections.forEach(ImageSection::recordChanged);
+	}
+
+	private void showNothing(final String message) {
+		loadGeneration.incrementAndGet();
+		metaUID = null;
+		shownSources = null;
+		loaded.set(false);
+		viewer.clearSources();
+		viewer.setMessage(message);
+	}
+
+	/**
+	 * Shows the sources of a record unless they are already shown. They are
+	 * opened on a background thread. If something else is selected meanwhile, the
+	 * stale result is dropped.
+	 *
+	 * @return true if the sources are being loaded.
+	 */
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	private boolean showRecord(final MarsMetadata metadata) {
+		checkRecord = false;
+		final Collection<MarsBdvSource> recordSources = metadata.getBdvSources();
+		if (recordSources == null || recordSources.isEmpty()) {
+			showNothing(
+				"No Bdv sources for this record.\nAdd them in the Bdv Sources tab.");
+			metaUID = metadata.getUID();
+			// They may be added while this message is shown.
+			checkRecord = true;
+			return false;
+		}
+
+		final String newSources = recordSources.stream().map(
+			MarsBdvSource::dumpJSON).collect(Collectors.joining("\n"));
+		final boolean sameRecord = metadata.getUID().equals(metaUID);
+		if (sameRecord && newSources.equals(shownSources)) return !loaded.get();
+
+		loaded.set(false);
+		// Sources are cached by record, so edited ones must be opened again.
+		final String opened = openedSources.get(metadata.getUID());
+		if (opened != null && !opened.equals(newSources)) closeSources();
+		openedSources.put(metadata.getUID(), newSources);
+		metaUID = metadata.getUID();
+		shownSources = newSources;
+		if (sources == null) sources = new MarsBdvSources(true);
+		if (loader == null) loader = newExecutor("Mars image loader");
+
+		final long generation = loadGeneration.incrementAndGet();
+		final MarsViewerFX viewer = this.viewer;
+		final MarsBdvSources<?> sources = this.sources;
+		viewer.setMessage("Loading...");
+		loader.submit(() -> {
+			try {
+				sources.load(metadata);
+				if (generation != loadGeneration.get()) return;
+
+				viewer.setSources((List) sources.getViewSources(metadata.getUID()),
+					sources.getNumTimePoints(metadata.getUID()));
+				// Only reads the image if there are sources without settings.
+				if (viewer.state().getSources().stream().anyMatch(
+					soc -> sourceSettings.get(soc.getSpimSource().getName()) == null))
+					sources.getExportSources(metadata.getUID()).stream().filter(
+						Objects::nonNull).findFirst().ifPresent(
+							source -> viewer.initBrightness(source));
+				applySourceSettings(viewer);
+				Platform.runLater(() -> {
+					if (generation != loadGeneration.get()) return;
+					viewer.setFullView();
+					viewer.setMessage(null);
+					// They may have been changed in the other tab meanwhile.
+					applySourceSettings(viewer);
+					loaded.set(true);
+					storeSourceSettings(false);
+					centerOnMolecule();
+				});
+			}
+			// Anything not caught here would vanish in the executor and leave
+			// "Loading..." on screen.
+			catch (Throwable e) {
+				e.printStackTrace();
+				Platform.runLater(() -> {
+					if (generation != loadGeneration.get()) return;
+					showNothing("Could not show the Bdv sources:\n" + (e
+						.getMessage() != null ? e.getMessage() : e.toString()));
+					// Try again the next time the record is selected.
+					checkRecord = true;
+				});
+			}
+		});
+		return true;
+	}
+
+	/** Centres the view on the selected molecule, if its position is known. */
+	void centerOnMolecule() {
+		if (!moleculeView || !loaded.get() || molecule == null ||
+			locationSection == null) return;
+		double[] position = locationSection.getPosition(molecule);
+		if (position == null && archive.isDna()) position = DnaSection.getCenter(
+			molecule);
+		if (position != null) viewer.centerOn(position[0], position[1],
+			locationSection.getMagnification());
+	}
+
+	// ---------------------------------------------------------------------
+	// Viewer
+
+	private void createViewer() {
+		if (viewer != null) return;
+		viewerPane = new MarsViewerFXPane();
+		viewerPane.setSidePanelVisible(sidePanelVisible);
+		viewerPane.sidePanelVisibleProperty().addListener((ob, o,
+			visible) -> sidePanelVisible = visible);
+		viewer = viewerPane.getViewer();
+		viewer.setShowRenderStats(false);
+		viewer.setRendering(rendering);
+		setCenter(viewerPane);
+
+		viewer.getConverterSetups().listeners().add(
+			setup -> storeSourceSettings(true));
+		viewer.addSliderBoundsListener(setup -> storeSourceSettings(true));
+		viewer.addLutListener(soc -> storeSourceSettings(true));
+		viewer.state().changeListeners().add(change -> {
+			if (change == ViewerStateChange.VISIBILITY_CHANGED)
+				storeSourceSettings(true);
+		});
+
+		final ToolsSection tools = new ToolsSection(this);
+		locationSection = new LocationSection(this, moleculeView && !archive
+			.isDna() && !archive.isObject());
+		if (archive.isObject()) sections.add(new ObjectSection(this));
+		if (archive.isDna()) sections.add(new DnaSection(this));
+		sections.add(locationSection);
+		if (!tools.isEmpty()) sections.add(tools);
+		for (ImageSection section : sections) {
+			section.setSettings(sectionSettings.get(section.getTitle()));
+			section.install();
+			viewerPane.getSidePanel().addSection(section.getTitle(), section
+				.getNode());
+		}
+	}
+
+	private void disposeViewer() {
+		loadGeneration.incrementAndGet();
+		loaded.set(false);
+		captureSectionSettings();
+		sections.forEach(ImageSection::dispose);
+		sections.clear();
+		locationSection = null;
+		if (viewer != null) {
+			viewer.dispose();
+			viewer = null;
+			viewerPane = null;
+			setCenter(null);
+		}
+		closeSources();
+		if (loader != null) loader.shutdown();
+		if (background != null) background.shutdownNow();
+		loader = null;
+		background = null;
+		metaUID = null;
+		molecule = null;
+		shownSources = null;
+		checkRecord = true;
+		moleculeSelected.set(false);
+	}
+
+	private void closeSources() {
+		final MarsBdvSources<?> old = sources;
+		sources = null;
+		openedSources.clear();
+		if (old == null) return;
+		if (viewer != null) viewer.clearSources();
+		// After any loading in progress.
+		if (loader != null) loader.submit(old::close);
+		else old.close();
+	}
+
+	private static ExecutorService newExecutor(final String name) {
+		return Executors.newSingleThreadExecutor(r -> {
+			final Thread thread = new Thread(r, name);
+			thread.setDaemon(true);
+			return thread;
+		});
+	}
+
+	// ---------------------------------------------------------------------
+	// For the sections
+
+	MarsViewerFX getViewer() {
+		return viewer;
+	}
+
+	Context getContext() {
+		return context;
+	}
+
+	/** The archive, or null if it was closed. */
+	Archive getArchive() {
+		return archive;
+	}
+
+	boolean isMoleculeView() {
+		return moleculeView;
+	}
+
+	/** True while sources are shown. */
+	ReadOnlyBooleanProperty loadedProperty() {
+		return loaded.getReadOnlyProperty();
+	}
+
+	ReadOnlyBooleanProperty moleculeSelectedProperty() {
+		return moleculeSelected.getReadOnlyProperty();
+	}
+
+	/** Runs a task in the background and its result on the JavaFX thread. */
+	<R> void runInBackground(final Supplier<R> task, final Consumer<R> done) {
+		if (background == null) background = newExecutor("Mars image overlays");
+		background.submit(() -> {
+			try {
+				final R result = task.get();
+				Platform.runLater(() -> done.accept(result));
+			}
+			catch (Throwable e) {
+				e.printStackTrace();
+			}
+		});
+	}
+
+	// ---------------------------------------------------------------------
+	// For the commands, which call these from other threads
+
+	@Override
+	public String getMetadataUID() {
+		return metaUID;
+	}
+
+	private List<? extends Source<?>> loadedSources() {
+		final MarsBdvSources<?> current = sources;
+		final List<? extends Source<?>> list = current == null || metaUID == null
+			? null : current.getExportSources(metaUID);
+		return list == null ? Collections.emptyList() : list;
+	}
+
+	@Override
+	public List<String> getSourceNames() {
+		return loadedSources().stream().map(Source::getName).collect(Collectors
+			.toList());
+	}
+
+	@Override
+	public Source<?> getSource(final String name) {
+		return loadedSources().stream().filter(source -> source.getName().equals(
+			name)).findFirst().get();
+	}
+
+	@Override
+	public long[] getSourceDimensions(final String name) {
+		final MarsBdvSources<?> current = sources;
+		return current == null ? null : current.getDimensions(metaUID, name);
+	}
+
+	@Override
+	public Interval currentViewImageCoordinates() {
+		return viewer.getVisibleRegion();
+	}
+
+	@Override
+	public Molecule getSelectedMolecule() {
+		return molecule;
+	}
+
+	/** Does nothing, because this view follows the selection in its tab. */
+	@Override
+	public void setMolecule(final Molecule molecule) {}
+
+	@Override
+	public void showOverlay(final MarsBdvOverlay overlay, final String name) {
+		final MarsViewerFX current = viewer;
+		if (current != null) current.addOverlay(overlay);
+	}
+
+	@Override
+	public void removeOverlay(final MarsBdvOverlay overlay) {
+		final MarsViewerFX current = viewer;
+		if (current != null) current.removeOverlay(overlay);
+	}
+
+	@Override
+	public void repaintOverlays() {
+		final MarsViewerFX current = viewer;
+		if (current != null) current.updateCommandOverlays();
+	}
+
+	@Override
+	public Interval selectRegion(final Interval initial, final Interval range) {
+		final MarsViewerFX current = viewer;
+		if (current == null) return null;
+		try {
+			return current.selectRegion(initial, range).get();
+		}
+		catch (InterruptedException | ExecutionException e) {
+			return null;
+		}
+	}
+
+	// ---------------------------------------------------------------------
+	// Settings
+
+	/**
+	 * Adds a listener that is called when the user changes source settings, here
+	 * or in a pane that shares them.
+	 */
+	public void addSourceSettingsEditListener(final Runnable listener) {
+		sourceSettings.addEditListener(listener);
+	}
+
+	/** Called on the JavaFX thread when the settings may have changed. */
+	private void sourceSettingsChanged() {
+		if (viewer != null && loaded.get() && !applyingSourceSettings)
+			applySourceSettings(viewer);
+	}
+
+	/**
+	 * Stores the settings of the sources shown.
+	 *
+	 * @param edited whether the user may have changed them.
+	 */
+	private void storeSourceSettings(final boolean edited) {
+		// While loading, the stored settings are not applied yet.
+		if (viewer == null || !loaded.get() || applyingSourceSettings) return;
+		final List<SourceDisplaySettings> changed = new ArrayList<>();
+		for (SourceAndConverter<?> soc : viewer.state().getSources()) {
+			final ConverterSetup setup = viewer.getConverterSetups()
+				.getConverterSetup(soc);
+			if (setup == null) continue;
+			final SourceDisplaySettings settings = new SourceDisplaySettings(soc
+				.getSpimSource().getName(), setup);
+			settings.lut = viewer.getLutName(soc);
+			settings.visible = viewer.state().isSourceActive(soc);
+			final Bounds bounds = viewer.getConverterSetups().getBounds().getBounds(
+				setup);
+			settings.sliderMin = bounds.getMinBound();
+			settings.sliderMax = bounds.getMaxBound();
+			changed.add(settings);
+		}
+		// This viewer already shows them.
+		applyingSourceSettings = true;
+		try {
+			if (edited) sourceSettings.edit(changed);
+			else sourceSettings.putAll(changed);
+		}
+		finally {
+			applyingSourceSettings = false;
+		}
+	}
+
+	/** Applies stored settings to the sources shown, by source name. */
+	private void applySourceSettings(final MarsViewerFX viewer) {
+		final boolean onFxThread = Platform.isFxApplicationThread();
+		if (onFxThread) applyingSourceSettings = true;
+		try {
+			for (SourceAndConverter<?> soc : viewer.state().getSources()) {
+				final SourceDisplaySettings settings = sourceSettings.get(soc
+					.getSpimSource().getName());
+				final ConverterSetup setup = viewer.getConverterSetups()
+					.getConverterSetup(soc);
+				if (settings == null || setup == null) continue;
+				if (settings.sliderMin != null && settings.sliderMax != null) viewer
+					.setSliderBounds(setup, new Bounds(settings.sliderMin,
+						settings.sliderMax));
+				settings.applyTo(setup);
+				viewer.setLut(soc, settings.lut);
+				if (settings.visible != null) viewer.state().setSourceActive(soc,
+					settings.visible);
+			}
+		}
+		finally {
+			if (onFxThread) applyingSourceSettings = false;
+		}
+	}
+
+	private void captureSectionSettings() {
+		for (ImageSection section : sections)
+			sectionSettings.put(section.getTitle(), section.getSettings());
+	}
+
+	/** Writes the settings as a JSON object. */
+	public void toJSON(final JsonGenerator jGenerator) throws IOException {
+		captureSectionSettings();
+		jGenerator.writeStartObject();
+		jGenerator.writeBooleanField("sidePanel", sidePanelVisible);
+		jGenerator.writeArrayFieldStart("sources");
+		for (SourceDisplaySettings settings : sourceSettings.getAll())
+			settings.toJSON(jGenerator);
+		jGenerator.writeEndArray();
+		jGenerator.writeObjectFieldStart("sections");
+		for (Map.Entry<String, Map<String, String>> section : sectionSettings
+			.entrySet())
+		{
+			jGenerator.writeObjectFieldStart(section.getKey());
+			for (Map.Entry<String, String> setting : section.getValue().entrySet())
+				jGenerator.writeStringField(setting.getKey(), setting.getValue());
+			jGenerator.writeEndObject();
+		}
+		jGenerator.writeEndObject();
+		jGenerator.writeEndObject();
+	}
+
+	/** Restores the settings written by {@link #toJSON}. */
+	public void fromJSON(final JsonParser jParser) throws IOException {
+		while (jParser.nextToken() != JsonToken.END_OBJECT) {
+			final String field = jParser.getCurrentName();
+			jParser.nextToken();
+			if ("sidePanel".equals(field)) {
+				sidePanelVisible = jParser.getBooleanValue();
+				if (viewerPane != null) viewerPane.setSidePanelVisible(
+					sidePanelVisible);
+			}
+			else if ("sources".equals(field)) {
+				final List<SourceDisplaySettings> restored = new ArrayList<>();
+				while (jParser.nextToken() != JsonToken.END_ARRAY)
+					restored.add(new SourceDisplaySettings(jParser));
+				sourceSettings.putAll(restored);
+			}
+			else if ("sections".equals(field)) {
+				while (jParser.nextToken() != JsonToken.END_OBJECT) {
+					final String title = jParser.getCurrentName();
+					final Map<String, String> settings = new LinkedHashMap<>();
+					jParser.nextToken();
+					while (jParser.nextToken() != JsonToken.END_OBJECT) {
+						final String name = jParser.getCurrentName();
+						jParser.nextToken();
+						settings.put(name, jParser.getText());
+					}
+					sectionSettings.put(title, settings);
+				}
+				for (ImageSection section : sections)
+					section.setSettings(sectionSettings.get(section.getTitle()));
+			}
+			else jParser.skipChildren();
+		}
+	}
+
+	// ---------------------------------------------------------------------
+
+	/** The archive shown, with what the sections need to know about it. */
+	static final class Archive {
+
+		private final MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive;
+
+		Archive(
+			final MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive)
+		{
+			this.archive = Objects.requireNonNull(archive);
+		}
+
+		MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>>
+			get()
+		{
+			return archive;
+		}
+
+		boolean isSingleMolecule() {
+			return (Object) archive instanceof SingleMoleculeArchive;
+		}
+
+		boolean isDna() {
+			return (Object) archive instanceof DnaMoleculeArchive;
+		}
+
+		boolean isObject() {
+			return (Object) archive instanceof ObjectArchive;
+		}
+
+		/** Names of all table columns or of all parameters. */
+		Collection<String> getNames(final boolean columns) {
+			final Collection<String> names = columns ? archive.properties()
+				.getColumnSet() : archive.properties().getParameterSet();
+			return names == null ? Collections.emptySet() : new ArrayList<>(names);
+		}
+
+		/** Visits the molecules of a record until {@code cancelled} is true. */
+		void forEachMolecule(final String metaUID, final BooleanSupplier cancelled,
+			final Consumer<Molecule> visitor)
+		{
+			for (String uid : new ArrayList<>(archive.getMoleculeUIDs())) {
+				if (cancelled.getAsBoolean()) return;
+				if (!metaUID.equals(archive.getMetadataUIDforMolecule(uid))) continue;
+				final Molecule molecule = archive.get(uid);
+				if (molecule != null) visitor.accept(molecule);
+			}
+		}
+	}
+}
