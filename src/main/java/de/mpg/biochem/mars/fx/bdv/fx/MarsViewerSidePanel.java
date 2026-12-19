@@ -40,11 +40,11 @@ import org.controlsfx.control.SearchableComboBox;
 import bdv.tools.brightness.ConverterSetup;
 import bdv.util.Bounds;
 import bdv.viewer.ConverterSetupBounds;
-import bdv.viewer.Interpolation;
 import bdv.viewer.SourceAndConverter;
 import bdv.viewer.ViewerStateChange;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
+import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.InterpolationMode;
 import de.mpg.biochem.mars.fx.util.FijiLuts;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
@@ -116,8 +116,9 @@ public class MarsViewerSidePanel extends BorderPane {
 	private boolean syncingRange = false;
 
 	// Display
-	private final ToggleButton nearestButton = new ToggleButton("Nearest");
+	private final ToggleButton noneButton = new ToggleButton("None");
 	private final ToggleButton linearButton = new ToggleButton("Linear");
+	private final ToggleButton bicubicButton = new ToggleButton("Bicubic");
 	private final Spinner<Integer> timeSpinner = new Spinner<>();
 	private final SpinnerValueFactory.IntegerSpinnerValueFactory timeFactory =
 		new SpinnerValueFactory.IntegerSpinnerValueFactory(0, 0, 0);
@@ -146,6 +147,8 @@ public class MarsViewerSidePanel extends BorderPane {
 		viewer.state().changeListeners().add(this::viewerStateChanged);
 		viewer.getConverterSetups().listeners().add(
 			setup -> Platform.runLater(() -> setupChanged(setup)));
+		viewer.addInterpolationListener(() -> Platform.runLater(
+			this::updateDisplayControls));
 		viewer.addLutListener(soc -> Platform.runLater(() -> lutChanged(soc)));
 
 		rebuildSourceRows();
@@ -516,20 +519,27 @@ public class MarsViewerSidePanel extends BorderPane {
 
 	private Node buildDisplaySection() {
 		final ToggleGroup interpolationGroup = new ToggleGroup();
-		nearestButton.setToggleGroup(interpolationGroup);
+		noneButton.setToggleGroup(interpolationGroup);
 		linearButton.setToggleGroup(interpolationGroup);
-		nearestButton.setTooltip(new Tooltip("Nearest-neighbour interpolation (I)"));
-		linearButton.setTooltip(new Tooltip("Linear interpolation (I)"));
+		bicubicButton.setToggleGroup(interpolationGroup);
+		noneButton.setTooltip(new Tooltip(
+			"Show the pixels as they are (nearest neighbour). Press I to switch."));
+		linearButton.setTooltip(new Tooltip(
+			"BigDataViewer's linear interpolation along X, Y and Z (trilinear). Images with a single plane have nothing to blend in Z. Press I to switch."));
+		bicubicButton.setTooltip(new Tooltip(
+			"Smooth interpolation from 4 x 4 pixels. Press I to switch."));
 		interpolationGroup.selectedToggleProperty().addListener((ob, o, n) -> {
 			if (n == null) {
 				o.setSelected(true);
 				return;
 			}
 			if (syncingDisplay) return;
-			viewer.state().setInterpolation(n == linearButton
-				? Interpolation.NLINEAR : Interpolation.NEARESTNEIGHBOR);
+			viewer.setInterpolationMode(n == bicubicButton
+				? InterpolationMode.BICUBIC : n == linearButton
+					? InterpolationMode.LINEAR : InterpolationMode.NONE);
 		});
-		final HBox interpolationBox = new HBox(nearestButton, linearButton);
+		final HBox interpolationBox = new HBox(noneButton, linearButton,
+			bicubicButton);
 
 		timeSpinner.setValueFactory(timeFactory);
 		timeSpinner.setEditable(true);
@@ -582,8 +592,10 @@ public class MarsViewerSidePanel extends BorderPane {
 	private void updateDisplayControls() {
 		syncingDisplay = true;
 		try {
-			(viewer.state().getInterpolation() == Interpolation.NLINEAR
-				? linearButton : nearestButton).setSelected(true);
+			final InterpolationMode mode = viewer.getInterpolationMode();
+			(mode == InterpolationMode.BICUBIC ? bicubicButton
+				: mode == InterpolationMode.LINEAR ? linearButton : noneButton)
+					.setSelected(true);
 			timeFactory.setMax(Math.max(0, viewer.state().getNumTimepoints() - 1));
 			timeFactory.setValue(viewer.state().getCurrentTimepoint());
 		}

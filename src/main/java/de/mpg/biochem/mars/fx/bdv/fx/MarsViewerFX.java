@@ -117,7 +117,7 @@ import javafx.stage.Window;
  * mouse button pans and nothing rotates: scroll zooms (shift faster, ctrl
  * slower), as do the up and down keys, left and right (shift 10 at a time) and
  * {@code M}/{@code N} (or {@code ]}/{@code [}) step through timepoints and
- * {@code I} toggles interpolation.
+ * {@code I} steps through the interpolations.
  * <p>
  * Call {@link #dispose()} when the viewer is no longer needed to stop its
  * threads.
@@ -128,6 +128,16 @@ public class MarsViewerFX extends BorderPane {
 	private static final int FAST_TIME_STEP = 10;
 	private static final String INFO_STYLE =
 		"-fx-text-fill: white; -fx-background-color: rgba(0,0,0,0.45); -fx-padding: 1 6 1 6; -fx-font-family: monospace;";
+
+	/** How values between the pixels of the sources are calculated. */
+	public enum InterpolationMode {
+			/** Every pixel is shown as a square of uniform value. */
+			NONE,
+			/** BDV's linear interpolation along all axes. */
+			LINEAR,
+			/** Smooth cubic interpolation in X and Y. */
+			BICUBIC
+	}
 
 	private final ViewerOptions.Values options;
 
@@ -162,6 +172,11 @@ public class MarsViewerFX extends BorderPane {
 	// Render-pixel size of the canvas, read by the painter thread.
 	private volatile int canvasWidth;
 	private volatile int canvasHeight;
+
+	// Used in place of linear interpolation, see BicubicSource.
+	private volatile boolean bicubic = false;
+	private final List<Runnable> interpolationListeners =
+		new CopyOnWriteArrayList<>();
 
 	private volatile boolean rendering = true;
 	private volatile boolean disposed = false;
@@ -339,7 +354,8 @@ public class MarsViewerFX extends BorderPane {
 		for (Source<?> source : sources) {
 			if (source == null) continue;
 			final MarsBdvSources.SourceAndConverterSetup sc = MarsBdvSources
-				.createSourceAndConverter(source, nextSetupId++);
+				.createSourceAndConverter(new BicubicSource<>(source,
+					() -> bicubic), nextSetupId++);
 			converterSetups.put(sc.sourceAndConverter, sc.converterSetup);
 			socs.add(sc.sourceAndConverter);
 		}
@@ -787,7 +803,7 @@ public class MarsViewerFX extends BorderPane {
 				stepTimepoint(shift ? FAST_TIME_STEP : 1);
 				return true;
 			case I:
-				toggleInterpolation();
+				nextInterpolation();
 				return true;
 			case M:
 			case CLOSE_BRACKET:
@@ -820,11 +836,32 @@ public class MarsViewerFX extends BorderPane {
 		updatePositionLabel();
 	}
 
-	/** Toggles between nearest-neighbour and linear interpolation. */
-	public void toggleInterpolation() {
-		state.setInterpolation(state
-			.getInterpolation() == Interpolation.NEARESTNEIGHBOR
-				? Interpolation.NLINEAR : Interpolation.NEARESTNEIGHBOR);
+	public InterpolationMode getInterpolationMode() {
+		if (state.getInterpolation() == Interpolation.NEARESTNEIGHBOR)
+			return InterpolationMode.NONE;
+		return bicubic ? InterpolationMode.BICUBIC : InterpolationMode.LINEAR;
+	}
+
+	public void setInterpolationMode(final InterpolationMode mode) {
+		if (mode == getInterpolationMode()) return;
+		bicubic = mode == InterpolationMode.BICUBIC;
+		state.setInterpolation(mode == InterpolationMode.NONE
+			? Interpolation.NEARESTNEIGHBOR : Interpolation.NLINEAR);
+		// Switching between linear and bicubic doesn't change the viewer state.
+		interpolationListeners.forEach(Runnable::run);
+		requestRepaint();
+	}
+
+	/** Adds a listener that is called when the interpolation mode is set. */
+	public void addInterpolationListener(final Runnable listener) {
+		interpolationListeners.add(listener);
+	}
+
+	/** Switches to the next interpolation: none, linear, bicubic. */
+	public void nextInterpolation() {
+		final InterpolationMode[] modes = InterpolationMode.values();
+		setInterpolationMode(modes[(getInterpolationMode().ordinal() + 1) %
+			modes.length]);
 	}
 
 	/** Moves the current timepoint by {@code step}, clamped to the range. */
