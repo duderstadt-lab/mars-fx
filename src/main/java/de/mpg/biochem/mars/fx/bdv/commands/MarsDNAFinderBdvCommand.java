@@ -32,13 +32,10 @@ package de.mpg.biochem.mars.fx.bdv.commands;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
-import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-
-import javax.swing.JDialog;
 
 import net.imagej.ops.OpService;
 import net.imglib2.Interval;
@@ -313,17 +310,6 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 				activeOverlay = true;
 			}
 			else bdvView.repaintOverlays();
-			
-			//HACK Find the frame and add window listener to make sure 
-			//the preview is removed when the window is closed.
-		  for (Window window : Window.getWindows())
-				if (window instanceof JDialog && ((JDialog) window).getTitle()
-					.equals(getInfo().getLabel())) window.addWindowListener(new java.awt.event.WindowAdapter() {
-						    @Override
-						    public void windowClosing(java.awt.event.WindowEvent windowEvent) {
-						        cancel();
-						    }
-						});
 		}
 	}
 	
@@ -368,6 +354,8 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		//so they are reloaded the next time the command is opened.
 		saveInputs();
 		if (archive != null) {
+			if (segments == null || segments.isEmpty()) throw new IllegalStateException(
+				"No DNAs found. Switch on Preview to see which DNAs are found at the current time point.");
 			archive.getWindow().lock();
 			List<String> uids = new ArrayList<>();
 			for (DNASegment segment : segments) {

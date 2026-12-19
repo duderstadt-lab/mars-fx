@@ -61,8 +61,9 @@ import org.scijava.plugin.Plugin;
 import org.scijava.ui.UIService;
 import org.scijava.widget.Button;
 
-import javax.swing.*;
-import java.awt.*;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -228,9 +229,6 @@ Initializable, Previewable
 			callback = "addObjectsToArchive", persist = false)
 	private Button addObjectsButton;
 
-	@Parameter(label = "Timeout (s)", style = "group:Preview")
-	private int previewTimeout = 10;
-	
 	private Interval interval;
 	private ObjectPreviewOverlay previewOverlay;
 	private boolean activeOverlay = false;
@@ -546,17 +544,6 @@ Initializable, Previewable
 				activeOverlay = true;
 			}
 			else bdvView.repaintOverlays();
-			
-			//HACK Find the frame and add window listener to make sure 
-			//the preview is removed when the window is closed.
-		  for (Window window : Window.getWindows())
-				if (window instanceof JDialog && ((JDialog) window).getTitle()
-					.equals(getInfo().getLabel())) window.addWindowListener(new java.awt.event.WindowAdapter() {
-						    @Override
-						    public void windowClosing(java.awt.event.WindowEvent windowEvent) {
-						        cancel();
-						    }
-						});
 		}
 	}
 	

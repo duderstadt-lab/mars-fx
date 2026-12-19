@@ -98,8 +98,6 @@ import org.scijava.ui.UIService;
 import org.scijava.util.DoubleArray;
 import org.scijava.widget.Button;
 
-import javax.swing.*;
-import java.awt.*;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;

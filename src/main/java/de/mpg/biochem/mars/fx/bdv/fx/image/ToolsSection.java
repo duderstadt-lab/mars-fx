@@ -28,17 +28,11 @@
  */
 package de.mpg.biochem.mars.fx.bdv.fx.image;
 
-import java.awt.Window;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import javax.swing.JDialog;
-
-import org.scijava.Context;
 import org.scijava.command.DynamicCommand;
-import org.scijava.module.ModuleService;
 
 import de.mpg.biochem.mars.fx.bdv.DnaMolecule.DnaRecords;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsDNAFinderBdvCommand;
@@ -47,6 +41,7 @@ import de.mpg.biochem.mars.fx.bdv.commands.MarsObjectIntegrationBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsObjectTrackerBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsPeakTrackerBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay;
+import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
 import de.mpg.biochem.mars.fx.dialogs.RoverConfirmationDialog;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
 import de.mpg.biochem.mars.image.DNASegment;
@@ -148,41 +143,9 @@ class ToolsSection extends ImageSection {
 		button.setMaxWidth(Double.MAX_VALUE);
 		if (pane.isMoleculeView()) button.disableProperty().bind(pane
 			.moleculeSelectedProperty().not());
-		button.setOnAction(e -> {
-			final Thread thread = new Thread(() -> open(command.get(), configure),
-				"Mars image command");
-			thread.setDaemon(true);
-			thread.start();
-		});
+		button.setOnAction(e -> CommandDialog.open(box.getScene().getWindow(), pane,
+			pane.getContext(), command, configure));
 		box.getChildren().add(button);
-	}
-
-	/**
-	 * Opens the dialog of a command, or brings it to the front if it is already
-	 * open. The command is configured and run directly, without the usual pre-
-	 * and postprocessors, as the BigDataViewer window does.
-	 */
-	private <C extends DynamicCommand> void open(final C command,
-		final Consumer<C> configure)
-	{
-		final Context context = pane.getContext();
-		command.setContext(context);
-		final String title = command.getInfo().getLabel();
-		for (Window window : Window.getWindows())
-			if (window instanceof JDialog && window.isVisible() && title.equals(
-				((JDialog) window).getTitle()))
-			{
-				window.toFront();
-				window.repaint();
-				return;
-			}
-		configure.accept(command);
-		try {
-			context.service(ModuleService.class).run(command, true).get();
-		}
-		catch (InterruptedException | ExecutionException e) {
-			e.printStackTrace();
-		}
 	}
 
 	// ---------------------------------------------------------------------

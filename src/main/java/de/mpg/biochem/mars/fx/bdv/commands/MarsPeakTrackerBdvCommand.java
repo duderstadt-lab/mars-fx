@@ -31,7 +31,6 @@ package de.mpg.biochem.mars.fx.bdv.commands;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
-import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,8 +38,6 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import javax.swing.JDialog;
 
 import net.imglib2.Interval;
 import net.imglib2.RandomAccessibleInterval;
@@ -70,6 +67,7 @@ import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
+import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
 import de.mpg.biochem.mars.fx.util.MarsN5ImageMetadata;
 import de.mpg.biochem.mars.image.MarsImageUtils;
 import de.mpg.biochem.mars.image.Peak;
@@ -551,19 +549,6 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 				activeOverlay = true;
 			}
 			else bdvView.repaintOverlays();
-
-			// HACK Find the dialog and remove the preview when it is closed.
-			for (Window window : Window.getWindows())
-				if (window instanceof JDialog && ((JDialog) window).getTitle().equals(
-					getInfo().getLabel())) window.addWindowListener(
-						new java.awt.event.WindowAdapter()
-						{
-
-							@Override
-							public void windowClosing(java.awt.event.WindowEvent e) {
-								cancel();
-							}
-						});
 		}
 	}
 
@@ -650,6 +635,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 			if (result != null) {
 				interval = result;
 				region = SELECTED_REGION;
+				CommandDialog.refresh(this);
 				bdvView.repaintOverlays();
 			}
 		});

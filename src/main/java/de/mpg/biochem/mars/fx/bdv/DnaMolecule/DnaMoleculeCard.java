@@ -31,12 +31,8 @@ package de.mpg.biochem.mars.fx.bdv.DnaMolecule;
 
 import java.awt.Dimension;
 import java.awt.GridLayout;
-import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import javax.swing.*;
 
@@ -59,6 +55,7 @@ import org.scijava.plugin.SciJavaPlugin;
 import bdv.util.BdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsDNAFinderBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsDNAPeakTrackerBdvCommand;
+import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.AbstractJsonConvertibleRecord;
 import de.mpg.biochem.mars.molecule.Molecule;
@@ -127,31 +124,11 @@ public class DnaMoleculeCard extends AbstractJsonConvertibleRecord implements
 		dnaFinderButton.addActionListener(new ActionListener() {
 
 			public void actionPerformed(ActionEvent e) {
-				ExecutorService backgroundThread = Executors.newSingleThreadExecutor();
-				backgroundThread.submit(() -> {
-						MarsDNAFinderBdvCommand dnaFinderCommand = new MarsDNAFinderBdvCommand();
-						dnaFinderCommand.setContext(context);
-						
-						for (Window window : Window.getWindows())
-							if (window instanceof JDialog && ((JDialog) window).getTitle()
-								.equals(dnaFinderCommand.getInfo().getLabel()) && ((JDialog) window).isVisible()) {
-										((JDialog) window).toFront();
-										((JDialog) window).repaint();
-										return;
-							}
-						
-						//We set these directly to avoid pre and post processors from running
-						//we don't need that in this context
-						dnaFinderCommand.setMarsBdvFrame(marsBdvFrame);
-						dnaFinderCommand.setArchive(archive);
-						try {
-							moduleService.run(dnaFinderCommand, true).get();
-						}
-						catch (InterruptedException | ExecutionException exc) {
-							exc.printStackTrace();
-						}
-				});
-				backgroundThread.shutdown();
+				CommandDialog.open(null, marsBdvFrame, context,
+					MarsDNAFinderBdvCommand::new, command -> {
+						command.setMarsBdvFrame(marsBdvFrame);
+						command.setArchive(archive);
+					});
 			}
 		});
 		panel.add(dnaFinderButton);
@@ -160,31 +137,11 @@ public class DnaMoleculeCard extends AbstractJsonConvertibleRecord implements
 		peakTrackerButton.addActionListener(new ActionListener() {
 
 			public void actionPerformed(ActionEvent e) {
-				ExecutorService backgroundThread = Executors.newSingleThreadExecutor();
-				backgroundThread.submit(() -> {
-					MarsDNAPeakTrackerBdvCommand peakTrackerCommand = new MarsDNAPeakTrackerBdvCommand();
-					peakTrackerCommand.setContext(context);
-					
-					for (Window window : Window.getWindows())
-						if (window instanceof JDialog && ((JDialog) window).getTitle()
-							.equals(peakTrackerCommand.getInfo().getLabel()) && ((JDialog) window).isVisible()) {
-									((JDialog) window).toFront();
-									((JDialog) window).repaint();
-									return;
-						}
-					
-					//We set these directly to avoid pre and post processors from running
-					//we don't need that in this context
-					peakTrackerCommand.setMarsBdvFrame(marsBdvFrame);
-					peakTrackerCommand.setArchive(archive);
-					try {
-						moduleService.run(peakTrackerCommand, true).get();
-					}
-					catch (InterruptedException | ExecutionException exc) {
-						exc.printStackTrace();
-					}
-				});
-				backgroundThread.shutdown();
+				CommandDialog.open(null, marsBdvFrame, context,
+					MarsDNAPeakTrackerBdvCommand::new, command -> {
+						command.setMarsBdvFrame(marsBdvFrame);
+						command.setArchive(archive);
+					});
 			}
 		});
 		panel.add(peakTrackerButton);

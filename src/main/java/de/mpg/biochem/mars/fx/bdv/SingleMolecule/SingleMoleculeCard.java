@@ -30,13 +30,8 @@ package de.mpg.biochem.mars.fx.bdv.SingleMolecule;
 
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
-import java.awt.Window;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import javax.swing.JButton;
-import javax.swing.JDialog;
 import javax.swing.JPanel;
 
 import net.imagej.ops.Initializable;
@@ -51,6 +46,7 @@ import bdv.util.BdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvCard;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsPeakTrackerBdvCommand;
+import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.AbstractJsonConvertibleRecord;
 import de.mpg.biochem.mars.molecule.Molecule;
@@ -95,32 +91,11 @@ public class SingleMoleculeCard extends AbstractJsonConvertibleRecord implements
 	}
 
 	private void openPeakTracker() {
-		ExecutorService backgroundThread = Executors.newSingleThreadExecutor();
-		backgroundThread.submit(() -> {
-			MarsPeakTrackerBdvCommand peakTracker = new MarsPeakTrackerBdvCommand();
-			peakTracker.setContext(context);
-
-			// Bring an open tracker to the front instead of opening a second one.
-			for (Window window : Window.getWindows())
-				if (window instanceof JDialog && ((JDialog) window).getTitle().equals(
-					peakTracker.getInfo().getLabel()) && window.isVisible())
-				{
-					window.toFront();
-					window.repaint();
-					return;
-				}
-
-			// Set directly to avoid pre and post processors, as the other cards do.
-			peakTracker.setMarsBdvFrame(marsBdvFrame);
-			peakTracker.setArchive(archive);
-			try {
-				moduleService.run(peakTracker, true).get();
-			}
-			catch (InterruptedException | ExecutionException exc) {
-				exc.printStackTrace();
-			}
-		});
-		backgroundThread.shutdown();
+		CommandDialog.open(null, marsBdvFrame, context,
+			MarsPeakTrackerBdvCommand::new, command -> {
+				command.setMarsBdvFrame(marsBdvFrame);
+				command.setArchive(archive);
+			});
 	}
 
 	@Override
