@@ -29,13 +29,19 @@
 
 package de.mpg.biochem.mars.fx.molecule.metadataTab;
 
+import java.io.IOException;
 import java.util.HashSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.scijava.Context;
 import org.scijava.plugin.Parameter;
 
 import org.kordamp.ikonli.material.Material;
 
+import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
+import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
 import de.mpg.biochem.mars.fx.editor.LogPane;
 import de.mpg.biochem.mars.fx.event.InitializeMoleculeArchiveEvent;
 import de.mpg.biochem.mars.fx.event.MetadataEvent;
@@ -72,6 +78,15 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 	protected Tab BdvTab;
 	protected BdvViewTable bdvViewTable;
 
+	// Image tab: a JavaFX BigDataViewer display of the selected record's Bdv
+	// sources. The viewer and its threads are created the first time the tab
+	// is selected.
+	protected Tab imageTab;
+	protected MarsViewerFX imageViewer;
+	protected MarsBdvSources<?> imageSources;
+	protected ExecutorService imageLoader;
+	protected final AtomicLong imageLoadGeneration = new AtomicLong();
+
 	protected HashSet<String> refreshedTabs;
 
 	protected I marsMetadata;
@@ -100,6 +115,13 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		bdvViewTable = new BdvViewTable();
 		BdvTab.setContent(bdvViewTable.getNode());
 		tabPane.getTabs().add(BdvTab);
+
+		imageTab = new Tab();
+		imageTab.setText("Image");
+		imageTab.selectedProperty().addListener((ob, o, selected) -> {
+			if (imageViewer != null) imageViewer.setRendering(selected);
+		});
+		tabPane.getTabs().add(imageTab);
 
 		logTab = new Tab();
 		logTab.setText("Log");
@@ -141,6 +163,7 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 						marsMetadataDashboardPane.fireEvent(
 							new InitializeMoleculeArchiveEvent(e.getArchive()));
 						if (e.getArchive() == null) marsMetadata = null;
+						resetImageViewer(e.getArchive() == null);
 						e.consume();
 					}
 				}
@@ -162,6 +185,9 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		if (selectedTab.equals(OMETab)) {
 			loadOMEMetadata();
 		}
+		else if (selectedTab.equals(imageTab)) {
+			loadImage();
+		}
 		else if (selectedTab.equals(logTab)) {
 			loadLog();
 		}
@@ -173,6 +199,96 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 
 		}
 		refreshedTabs.add(tabName);
+	}
+
+	/**
+	 * Shows the Bdv sources of the selected record in the Image tab. Sources are
+	 * opened on a background thread; if the selection changes meanwhile, the
+	 * stale result is dropped.
+	 */
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	protected void loadImage() {
+		// Nothing to show: don't start the viewer's threads (this also keeps a
+		// closing archive window from recreating a disposed viewer).
+		if (marsMetadata == null && imageViewer == null) return;
+
+		if (imageViewer == null) {
+			imageViewer = new MarsViewerFX();
+			imageViewer.setShowRenderStats(true);
+			imageViewer.setRendering(imageTab.isSelected());
+			imageTab.setContent(imageViewer);
+		}
+		if (imageSources == null) imageSources = new MarsBdvSources(true);
+		if (imageLoader == null) imageLoader = Executors.newSingleThreadExecutor(
+			r -> {
+				Thread thread = new Thread(r, "Mars image tab loader");
+				thread.setDaemon(true);
+				return thread;
+			});
+
+		final long generation = imageLoadGeneration.incrementAndGet();
+		final MarsMetadata meta = marsMetadata;
+		final MarsViewerFX viewer = imageViewer;
+		final MarsBdvSources<?> sources = imageSources;
+
+		if (meta == null || meta.getBdvSources() == null || meta.getBdvSources()
+			.isEmpty())
+		{
+			viewer.clearSources();
+			viewer.setMessage(meta == null ? null
+				: "No Bdv sources for this record.\nAdd them in the Bdv Sources tab.");
+			return;
+		}
+
+		viewer.setMessage("Loading...");
+		imageLoader.submit(() -> {
+			try {
+				sources.load(meta);
+			}
+			catch (IOException | RuntimeException e) {
+				e.printStackTrace();
+				if (generation == imageLoadGeneration.get()) {
+					viewer.clearSources();
+					viewer.setMessage("Could not open the Bdv sources:\n" + e
+						.getMessage());
+				}
+				return;
+			}
+			if (generation != imageLoadGeneration.get()) return;
+
+			viewer.setSources((java.util.List) sources.getViewSources(meta
+				.getUID()), sources.getNumTimePoints(meta.getUID()));
+			viewer.initBrightness();
+			viewer.setFullView();
+			viewer.setMessage(null);
+		});
+	}
+
+	/**
+	 * Drops the Image tab's cached sources, for example when a new archive is
+	 * loaded. With {@code dispose} the viewer's threads are also stopped, as
+	 * when the archive window closes.
+	 */
+	protected void resetImageViewer(boolean dispose) {
+		imageLoadGeneration.incrementAndGet();
+		if (imageViewer != null) {
+			imageViewer.clearSources();
+			if (dispose) {
+				imageViewer.dispose();
+				imageViewer = null;
+				imageTab.setContent(null);
+			}
+		}
+		if (imageSources != null) {
+			final MarsBdvSources<?> sources = imageSources;
+			imageSources = null;
+			if (imageLoader != null) imageLoader.submit(sources::close);
+			else sources.close();
+		}
+		if (dispose && imageLoader != null) {
+			imageLoader.shutdown();
+			imageLoader = null;
+		}
 	}
 
 	protected void loadOMEMetadata() {
