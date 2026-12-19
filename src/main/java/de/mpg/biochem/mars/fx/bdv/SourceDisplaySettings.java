@@ -54,6 +54,8 @@ public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 	public Double sliderMin, sliderMax;
 	/** Whether the source is shown, or null. Only in the JavaFX viewer. */
 	public Boolean visible;
+	/** Filter for the image. Only in the JavaFX viewer. */
+	public ImageFilter filter = ImageFilter.NONE;
 
 	public SourceDisplaySettings(JsonParser jParser) throws IOException {
 		super();
@@ -72,7 +74,8 @@ public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 		return other != null && color == other.color && min == other.min &&
 			max == other.max && Objects.equals(lut, other.lut) && Objects.equals(
 				sliderMin, other.sliderMin) && Objects.equals(sliderMax,
-					other.sliderMax) && Objects.equals(visible, other.visible);
+					other.sliderMax) && Objects.equals(visible, other.visible) &&
+			filter.equals(other.filter);
 	}
 
 	/** Applies the colour and display range to a converter setup. */
@@ -113,6 +116,25 @@ public class SourceDisplaySettings extends AbstractJsonConvertibleRecord {
 		setJsonField("visible", jGenerator -> {
 			if (visible != null) jGenerator.writeBooleanField("visible", visible);
 		}, jParser -> visible = jParser.getBooleanValue());
+
+		setJsonField("filter", jGenerator -> {
+			if (!filter.equals(ImageFilter.NONE)) jGenerator.writeStringField(
+				"filter", filter.type.name());
+		}, jParser -> {
+			try {
+				filter = new ImageFilter(ImageFilter.Type.valueOf(jParser.getText()),
+					filter.size);
+			}
+			catch (IllegalArgumentException e) {
+				// A filter of a later version.
+			}
+		});
+
+		setJsonField("filterSize", jGenerator -> {
+			if (!filter.equals(ImageFilter.NONE)) jGenerator.writeNumberField(
+				"filterSize", filter.size);
+		}, jParser -> filter = new ImageFilter(filter.type, jParser
+			.getDoubleValue()));
 
 	}
 }

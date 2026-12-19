@@ -30,6 +30,7 @@
 package de.mpg.biochem.mars.fx.bdv.fx;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import net.imglib2.type.numeric.ARGBType;
@@ -42,8 +43,8 @@ import bdv.util.Bounds;
 import bdv.viewer.ConverterSetupBounds;
 import bdv.viewer.SourceAndConverter;
 import bdv.viewer.ViewerStateChange;
+import de.mpg.biochem.mars.fx.bdv.ImageFilter;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
-import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.InterpolationMode;
 import de.mpg.biochem.mars.fx.util.FijiLuts;
 import javafx.application.Platform;
@@ -54,6 +55,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ColorPicker;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
@@ -76,6 +78,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.util.StringConverter;
 
 /**
  * Settings for a {@link MarsViewerFX}, the JavaFX counterpart of the
@@ -83,6 +86,7 @@ import javafx.scene.paint.Color;
  * <ul>
  * <li>Sources: visibility and colour of each source, and the LUT and display
  * range of the selected source with its slider bounds.</li>
+ * <li>Processing: a filter for each source or for all of them.</li>
  * <li>Display: interpolation, timepoint, full view, auto contrast and render
  * options.</li>
  * </ul>
@@ -91,8 +95,6 @@ import javafx.scene.paint.Color;
  */
 public class MarsViewerSidePanel extends BorderPane {
 
-	private static final double LOW_CUTOFF = 0.001;
-	private static final double HIGH_CUTOFF = 0.999;
 	private static final String NO_LUT = "None (use colour)";
 
 	private final MarsViewerFX viewer;
@@ -116,6 +118,10 @@ public class MarsViewerSidePanel extends BorderPane {
 	private final VBox rangeEditor;
 	private boolean syncingRange = false;
 
+	// Processing
+	private final VBox processingBox = new VBox(6);
+	private final List<FilterRow> filterRows = new ArrayList<>();
+
 	// Display
 	private final ToggleButton noneButton = new ToggleButton("None");
 	private final ToggleButton linearButton = new ToggleButton("Linear");
@@ -134,6 +140,8 @@ public class MarsViewerSidePanel extends BorderPane {
 			rangeEditor);
 		sourcesBox.setPadding(new Insets(4, 6, 6, 6));
 		addSection("Sources", sourcesBox);
+		processingBox.setPadding(new Insets(4, 6, 6, 6));
+		addSection("Processing", processingBox);
 		addSection("Display", buildDisplaySection());
 
 		final ScrollPane scrollPane = new ScrollPane(sectionsBox);
@@ -151,6 +159,8 @@ public class MarsViewerSidePanel extends BorderPane {
 		viewer.addSliderBoundsListener(setup -> Platform.runLater(
 			() -> setupChanged(setup)));
 		viewer.addLutListener(soc -> Platform.runLater(() -> lutChanged(soc)));
+		viewer.addFilterListener(soc -> Platform.runLater(
+			this::updateFilterRows));
 
 		rebuildSourceRows();
 		updateDisplayControls();
@@ -192,6 +202,7 @@ public class MarsViewerSidePanel extends BorderPane {
 			sourceRows.getChildren().add(row.box);
 		}
 		updateSelection();
+		rebuildFilterRows(sources);
 	}
 
 	private void select(final SourceAndConverter<?> soc) {
@@ -505,16 +516,128 @@ public class MarsViewerSidePanel extends BorderPane {
 	}
 
 	private void autoContrastSelected() {
-		final ConverterSetup setup = selectedSetup();
-		if (setup == null) return;
-		final Bounds range = MarsBdvFrame.estimateSourceRange(selected
-			.getSpimSource(), viewer.state().getCurrentTimepoint(), LOW_CUTOFF,
-			HIGH_CUTOFF);
-		setup.setDisplayRange(range.getMinBound(), range.getMaxBound());
+		if (selected != null) viewer.autoContrast(selected);
 	}
 
 	private ConverterSetupBounds bounds() {
 		return viewer.getConverterSetups().getBounds();
+	}
+
+	// ---------------------------------------------------------------------
+	// Processing
+
+	private void rebuildFilterRows(final List<SourceAndConverter<?>> sources) {
+		filterRows.clear();
+		processingBox.getChildren().clear();
+		final List<SourceAndConverter<?>> supported = new ArrayList<>();
+		for (SourceAndConverter<?> soc : sources)
+			if (viewer.supportsFilter(soc)) supported.add(soc);
+
+		if (supported.size() > 1) filterRows.add(new FilterRow("All sources",
+			supported));
+		for (SourceAndConverter<?> soc : supported)
+			filterRows.add(new FilterRow(soc.getSpimSource().getName(), Collections
+				.singletonList(soc)));
+		for (FilterRow row : filterRows)
+			processingBox.getChildren().add(row.box);
+
+		final Label note = new Label(supported.isEmpty() ? "No sources"
+			: "Only changes what is shown. Use Auto under Sources to adjust the range to the filtered image.");
+		note.setWrapText(true);
+		note.setStyle("-fx-opacity: 0.6; -fx-font-size: 0.9em;");
+		processingBox.getChildren().add(note);
+		updateFilterRows();
+	}
+
+	private void updateFilterRows() {
+		filterRows.forEach(FilterRow::update);
+	}
+
+	/** The filter of one source or of all of them. */
+	private final class FilterRow {
+
+		final List<SourceAndConverter<?>> sources;
+		final VBox box;
+		final ComboBox<ImageFilter.Type> type = new ComboBox<>();
+		final SpinnerValueFactory.DoubleSpinnerValueFactory size =
+			new SpinnerValueFactory.DoubleSpinnerValueFactory(0.1,
+				ImageFilter.MAX_SIZE, ImageFilter.DEFAULT_SIZE, 0.5);
+		final Spinner<Double> sizeSpinner = new Spinner<>(size);
+		boolean syncing = false;
+
+		FilterRow(final String name, final List<SourceAndConverter<?>> sources) {
+			this.sources = sources;
+			type.getItems().addAll(ImageFilter.Type.values());
+			type.setMaxWidth(Double.MAX_VALUE);
+			HBox.setHgrow(type, Priority.ALWAYS);
+			type.valueProperty().addListener((ob, o, n) -> {
+				if (!syncing && n != null) apply();
+			});
+
+			size.setConverter(new StringConverter<Double>() {
+
+				@Override
+				public String toString(final Double value) {
+					if (value == null) return "";
+					return value == Math.rint(value) ? String.valueOf(value.longValue())
+						: String.valueOf(Math.round(value * 1000) / 1000.0);
+				}
+
+				@Override
+				public Double fromString(final String text) {
+					try {
+						final double value = Double.parseDouble(text.trim().replace(',',
+							'.'));
+						if (value > 0) return value;
+					}
+					catch (NumberFormatException e) {
+						// Keep the previous value.
+					}
+					return size.getValue();
+				}
+			});
+			sizeSpinner.setEditable(true);
+			sizeSpinner.setPrefWidth(90);
+			sizeSpinner.setMinWidth(80);
+			sizeSpinner.setTooltip(new Tooltip(
+				"Sigma of the Gaussian filter, or the radius of the median and top-hat filters, in pixels of the image"));
+			size.valueProperty().addListener((ob, o, n) -> {
+				if (!syncing && n != null && type.getValue() != null) apply();
+			});
+
+			box = new VBox(2, new Label(name), new HBox(6, type, sizeSpinner));
+		}
+
+		private void apply() {
+			// Less than one pixel only makes sense for the Gaussian.
+			final double min = type.getValue() == ImageFilter.Type.GAUSSIAN ? 0.1 : 1;
+			final ImageFilter filter = new ImageFilter(type.getValue(), Math.max(min,
+				size.getValue()));
+			for (SourceAndConverter<?> soc : sources)
+				viewer.setFilter(soc, filter);
+			// The listener only runs if a filter changed.
+			update();
+		}
+
+		/** Shows nothing for all sources if their filters are different. */
+		void update() {
+			final ImageFilter filter = viewer.getFilter(sources.get(0));
+			final boolean same = sources.stream().allMatch(soc -> viewer.getFilter(
+				soc).equals(filter));
+			syncing = true;
+			try {
+				type.setValue(same ? filter.type : null);
+				// Whole pixels, except for the Gaussian.
+				final boolean gaussian = filter.type == ImageFilter.Type.GAUSSIAN;
+				size.setMin(gaussian ? 0.1 : 1);
+				size.setAmountToStepBy(gaussian ? 0.5 : 1);
+				if (same) size.setValue(filter.size);
+				sizeSpinner.setDisable(!same || filter.type == ImageFilter.Type.NONE);
+			}
+			finally {
+				syncing = false;
+			}
+		}
 	}
 
 	// ---------------------------------------------------------------------

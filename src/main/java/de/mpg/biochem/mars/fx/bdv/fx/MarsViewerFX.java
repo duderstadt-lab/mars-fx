@@ -38,13 +38,16 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import net.imglib2.Interval;
+import net.imglib2.Volatile;
 import net.imglib2.realtransform.AffineTransform3D;
 import net.imglib2.util.Intervals;
 
@@ -61,6 +64,7 @@ import bdv.TransformState;
 import bdv.cache.CacheControl;
 import bdv.tools.brightness.ConverterSetup;
 import bdv.util.Bounds;
+import bdv.util.volatiles.SharedQueue;
 import bdv.viewer.ConverterSetups;
 import bdv.viewer.DisplayMode;
 import bdv.viewer.Interpolation;
@@ -73,6 +77,7 @@ import bdv.viewer.ViewerStateChange;
 import bdv.viewer.render.MultiResolutionRenderer;
 import bdv.viewer.render.PainterThread;
 import bdv.viewer.render.RenderTarget;
+import de.mpg.biochem.mars.fx.bdv.ImageFilter;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
@@ -165,6 +170,14 @@ public class MarsViewerFX extends BorderPane {
 		new CopyOnWriteArrayList<>();
 	private final List<Consumer<ConverterSetup>> sliderBoundsListeners =
 		new CopyOnWriteArrayList<>();
+
+	// Filters of the sources. The queue is made when the first one is used.
+	private final Map<SourceAndConverter<?>, FilteredSource<?>> filteredSources =
+		new ConcurrentHashMap<>();
+	private final List<Consumer<SourceAndConverter<?>>> filterListeners =
+		new CopyOnWriteArrayList<>();
+	private SharedQueue filterQueue;
+	private ExecutorService contrastExecutor;
 
 	private final Pane canvasPane;
 	private final ImageView imageView;
@@ -376,13 +389,34 @@ public class MarsViewerFX extends BorderPane {
 	public void setSources(final List<? extends Source<?>> sources,
 		final int numTimepoints)
 	{
+		setSources(sources, null, numTimepoints);
+	}
+
+	/**
+	 * Same as {@link #setSources(List, int)}, for sources that can be filtered
+	 * although they load progressively.
+	 *
+	 * @param sources the sources to show.
+	 * @param loadedSources the same sources in the same order, but with every
+	 *          pixel present when it is read. Null if there are none.
+	 * @param numTimepoints number of timepoints.
+	 */
+	public void setSources(final List<? extends Source<?>> sources,
+		final List<? extends Source<?>> loadedSources, final int numTimepoints)
+	{
 		final List<SourceAndConverter<?>> socs = new ArrayList<>();
-		state.clearSources();
-		for (Source<?> source : sources) {
+		clearSources();
+		for (int i = 0; i < sources.size(); i++) {
+			final Source<?> source = sources.get(i);
 			if (source == null) continue;
+			final Source<?> loaded = loadedSources != null ? loadedSources.get(i)
+				: source.getType() instanceof Volatile ? null : source;
+			final FilteredSource<?> filteredSource = new FilteredSource<>(source,
+				loaded, this::getFilterQueue);
 			final MarsBdvSources.SourceAndConverterSetup sc = MarsBdvSources
-				.createSourceAndConverter(new BicubicSource<>(source,
+				.createSourceAndConverter(new BicubicSource<>(filteredSource,
 					() -> bicubic), nextSetupId++);
+			filteredSources.put(sc.sourceAndConverter, filteredSource);
 			converterSetups.put(sc.sourceAndConverter, sc.converterSetup);
 			socs.add(sc.sourceAndConverter);
 		}
@@ -411,15 +445,57 @@ public class MarsViewerFX extends BorderPane {
 	/** Removes all sources. */
 	public void clearSources() {
 		state.clearSources();
+		filteredSources.clear();
 		Platform.runLater(this::updateTimeControls);
 	}
 
 	/**
 	 * Sets the display range of all sources from the histogram of the current
-	 * source, as the BigDataViewer window does when it opens.
+	 * source, as the BigDataViewer window does when it opens. Returns at once
+	 * and reads the image in the background.
 	 */
 	public void initBrightness() {
-		MarsBdvFrame.initBrightness(0.001, 0.999, state, converterSetups);
+		estimateRange(state.getCurrentSource(), range -> getConverterSetupList()
+			.forEach(setup -> setup.setDisplayRange(range.getMinBound(), range
+				.getMaxBound())));
+	}
+
+	/**
+	 * Sets the display range of one source from its histogram, with its filter.
+	 * Returns at once and reads the image in the background.
+	 */
+	public void autoContrast(final SourceAndConverter<?> soc) {
+		final ConverterSetup setup = converterSetups.getConverterSetup(soc);
+		if (setup != null) estimateRange(soc, range -> setup.setDisplayRange(range
+			.getMinBound(), range.getMaxBound()));
+	}
+
+	private synchronized void estimateRange(final SourceAndConverter<?> soc,
+		final Consumer<Bounds> consumer)
+	{
+		final FilteredSource<?> source = soc == null ? null : filteredSources.get(
+			soc);
+		if (source == null || disposed) return;
+		if (contrastExecutor == null) contrastExecutor = Executors
+			.newSingleThreadExecutor(r -> {
+				final Thread thread = new Thread(r, "MarsViewerFX contrast");
+				thread.setDaemon(true);
+				return thread;
+			});
+		final int t = state.getCurrentTimepoint();
+		contrastExecutor.submit(() -> {
+			try {
+				final Bounds range = MarsBdvFrame.estimateSourceRange(source
+					.getLoadedSource(), t, 0.001, 0.999);
+				Platform.runLater(() -> {
+					// Another record may be shown by now.
+					if (filteredSources.get(soc) == source) consumer.accept(range);
+				});
+			}
+			catch (RuntimeException e) {
+				if (!disposed) e.printStackTrace();
+			}
+		});
 	}
 
 	/**
@@ -536,6 +612,47 @@ public class MarsViewerFX extends BorderPane {
 		lutListeners.add(listener);
 	}
 
+	/** True if the source can be filtered. */
+	public boolean supportsFilter(final SourceAndConverter<?> soc) {
+		final FilteredSource<?> source = filteredSources.get(soc);
+		return source != null && source.supportsFilter();
+	}
+
+	/** The filter a source is shown with. */
+	public ImageFilter getFilter(final SourceAndConverter<?> soc) {
+		final FilteredSource<?> source = filteredSources.get(soc);
+		return source == null ? ImageFilter.NONE : source.getFilter();
+	}
+
+	/** Shows a source with a filter. May be called from any thread. */
+	public void setFilter(final SourceAndConverter<?> soc,
+		final ImageFilter filter)
+	{
+		final FilteredSource<?> source = filteredSources.get(soc);
+		if (source == null || !source.supportsFilter() || source.getFilter()
+			.equals(filter)) return;
+		source.setFilter(filter);
+		filterListeners.forEach(listener -> listener.accept(soc));
+		requestRepaint();
+	}
+
+	/** Adds a listener that is called when the filter of a source changes. */
+	public void addFilterListener(
+		final Consumer<SourceAndConverter<?>> listener)
+	{
+		filterListeners.add(listener);
+	}
+
+	private synchronized SharedQueue getFilterQueue() {
+		if (filterQueue == null) {
+			filterQueue = new SharedQueue(Math.max(1, Runtime.getRuntime()
+				.availableProcessors() - 1));
+			cacheControls.addCacheControl(filterQueue);
+			if (disposed) filterQueue.shutdown();
+		}
+		return filterQueue;
+	}
+
 	/** Sets the lowest and highest value of the range slider of a source. */
 	public void setSliderBounds(final ConverterSetup setup,
 		final Bounds bounds)
@@ -614,6 +731,11 @@ public class MarsViewerFX extends BorderPane {
 		renderer.kill();
 		renderingExecutorService.shutdown();
 		state.clearSources();
+		filteredSources.clear();
+		synchronized (this) {
+			if (filterQueue != null) filterQueue.shutdown();
+			if (contrastExecutor != null) contrastExecutor.shutdownNow();
+		}
 		renderResultBuffer.clear();
 		Platform.runLater(() -> {
 			if (cancelRegionSelection != null) cancelRegionSelection.run();

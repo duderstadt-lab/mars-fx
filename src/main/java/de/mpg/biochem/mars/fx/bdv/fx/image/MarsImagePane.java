@@ -266,7 +266,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 				if (generation != loadGeneration.get()) return;
 
 				viewer.setSources((List) sources.getViewSources(metadata.getUID()),
-					sources.getNumTimePoints(metadata.getUID()));
+					(List) sources.getExportSources(metadata.getUID()), sources
+						.getNumTimePoints(metadata.getUID()));
 				// Only reads the image if there are sources without settings.
 				if (viewer.state().getSources().stream().anyMatch(
 					soc -> sourceSettings.get(soc.getSpimSource().getName()) == null))
@@ -330,6 +331,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 			setup -> storeSourceSettings(true));
 		viewer.addSliderBoundsListener(setup -> storeSourceSettings(true));
 		viewer.addLutListener(soc -> storeSourceSettings(true));
+		viewer.addFilterListener(soc -> storeSourceSettings(true));
 		viewer.state().changeListeners().add(change -> {
 			if (change == ViewerStateChange.VISIBILITY_CHANGED)
 				storeSourceSettings(true);
@@ -548,6 +550,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 				.getSpimSource().getName(), setup);
 			settings.lut = viewer.getLutName(soc);
 			settings.visible = viewer.state().isSourceActive(soc);
+			settings.filter = viewer.getFilter(soc);
 			final Bounds bounds = viewer.getConverterSetups().getBounds().getBounds(
 				setup);
 			settings.sliderMin = bounds.getMinBound();
@@ -581,6 +584,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 						settings.sliderMax));
 				settings.applyTo(setup);
 				viewer.setLut(soc, settings.lut);
+				viewer.setFilter(soc, settings.filter);
 				if (settings.visible != null) viewer.state().setSourceActive(soc,
 					settings.visible);
 			}
