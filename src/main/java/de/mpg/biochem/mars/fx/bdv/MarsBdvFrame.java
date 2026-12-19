@@ -45,6 +45,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
@@ -99,6 +100,7 @@ import bdv.util.Bdv;
 import bdv.util.BdvFunctions;
 import bdv.util.BdvHandle;
 import bdv.util.BdvHandlePanel;
+import bdv.util.BdvOverlaySource;
 import bdv.util.Bounds;
 import bdv.viewer.ConverterSetups;
 import bdv.viewer.Interpolation;
@@ -119,7 +121,7 @@ import ij.IJ;
 import javafx.application.Platform;
 
 public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
-	AbstractJsonConvertibleRecord
+	AbstractJsonConvertibleRecord implements MarsBdvView
 {
 
 	@Parameter
@@ -157,6 +159,9 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 	protected LocationCard locationCard;
 
 	protected AffineTransform3D viewerTransform;
+
+	private final Map<MarsBdvOverlay, BdvOverlaySource<?>> commandOverlays =
+		new ConcurrentHashMap<>();
 
 	public MarsBdvFrame(
 		MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive,
@@ -337,6 +342,7 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 		if (locationCard.roverMoleculeSync() && molecule != null) setMolecule(molecule);
 	}
 
+	@Override
 	public void setMolecule(Molecule molecule) {
 		this.molecule = molecule;
 		if (locationCard.roverMoleculeSync()) {
@@ -636,10 +642,12 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 		return bdv;
 	}
 	
+	@Override
 	public Molecule getSelectedMolecule() {
 		return molecule;
 	}
 
+	@Override
 	public List<String> getSourceNames() {
 		return sources.getExportSources(activeMetaUID).stream().map(source -> source.getName()).collect(Collectors.toList());
 	}
@@ -648,6 +656,7 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 		return sources.getExportSources(metaUID).stream().map(source -> source.getName()).collect(Collectors.toList());
 	}
 	
+	@Override
 	public Source<T> getSource(String name) {
 		return sources.getExportSources(activeMetaUID).stream().filter(source -> source.getName().equals(name)).findFirst().get();
 	}
@@ -656,6 +665,7 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 		return sources.getExportSources(metaUID).stream().filter(source -> source.getName().equals(name)).findFirst().get();
 	}
 	
+	@Override
 	public long[] getSourceDimensions(String name) {
 		return sources.getDimensions(activeMetaUID, name);
 	}
@@ -664,6 +674,7 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 		return numTimePoints;
 	}
 	
+	@Override
 	public String getMetadataUID() {
 		return activeMetaUID;
 	}
@@ -701,6 +712,7 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 		bdv.getViewerPanel().state().setViewerTransform(affine);
 	}
 	
+	@Override
 	public final Interval currentViewImageCoordinates() {
 		Dimension dim = bdv.getViewerPanel().getDisplay().getSize();
 		AffineTransform3D affine = bdv.getViewerPanel().state().getViewerTransform();
@@ -726,6 +738,34 @@ public class MarsBdvFrame<T extends NumericType<T> & NativeType<T>> extends
 		long y1 = (long) source[1];
 
 		return Intervals.createMinMax(x0, y0, x1, y1);
+	}
+
+	@Override
+	public void showOverlay(MarsBdvOverlay overlay, String name) {
+		commandOverlays.put(overlay, BdvFunctions.showOverlay(overlay, name, Bdv
+			.options().addTo(bdv)));
+	}
+
+	@Override
+	public void removeOverlay(MarsBdvOverlay overlay) {
+		final BdvOverlaySource<?> overlaySource = commandOverlays.remove(overlay);
+		if (overlaySource != null) overlaySource.removeFromBdv();
+		bdv.getViewerPanel().getDisplay().overlays().remove(overlay);
+	}
+
+	@Override
+	public void repaintOverlays() {
+		bdv.getViewerPanel().getDisplay().repaint();
+	}
+
+	@Override
+	public Interval selectRegion(Interval initial, Interval range) {
+		// No transform, because the view is always built around a channel that is
+		// not transformed.
+		final TransformedBoxSelectionDialog.Result result = BdvFunctions.selectBox(
+			bdv, new AffineTransform3D(), initial, range, BoxSelectionOptions
+				.options().title("Select region"));
+		return result.isValid() ? result.getInterval() : null;
 	}
 
 	@Override

@@ -46,7 +46,6 @@ import net.imglib2.RandomAccessibleInterval;
 import net.imglib2.realtransform.AffineTransform2D;
 import net.imglib2.realtransform.AffineTransform3D;
 import net.imglib2.type.NativeType;
-import net.imglib2.type.numeric.ARGBType;
 import net.imglib2.type.numeric.RealType;
 import net.imglib2.util.Intervals;
 import net.imglib2.view.Views;
@@ -64,14 +63,10 @@ import org.scijava.plugin.Plugin;
 import org.scijava.ui.UIService;
 import org.scijava.widget.Button;
 
-import bdv.tools.boundingbox.BoxSelectionOptions;
-import bdv.tools.boundingbox.TransformedBoxSelectionDialog;
-import bdv.util.Bdv;
-import bdv.util.BdvFunctions;
-import bdv.util.BdvOverlay;
-import bdv.util.BdvOverlaySource;
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
 import de.mpg.biochem.mars.image.DNAFinder;
 import de.mpg.biochem.mars.image.DNASegment;
@@ -118,7 +113,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	@Parameter
 	private ConvertService convertService;
 
-	private MarsBdvFrame marsBdvFrame;
+	private MarsBdvView bdvView;
 	
 	private MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive;
 
@@ -231,7 +226,6 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	
 	private Interval interval;
 	private DnaMoleculePreviewOverlay previewOverlay;
-	private BdvOverlaySource<?> overlaySource;
 	private boolean selectionInProgress = false;
 	private boolean activeOverlay = false;
 	private List<DNASegment> segments;
@@ -240,10 +234,10 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	public void initialize() {
 		final MutableModuleItem<String> channelItems = getInfo().getMutableInput(
 			"source", String.class);
-		channelItems.setChoices(marsBdvFrame.getSourceNames());
+		channelItems.setChoices(bdvView.getSourceNames());
 		
-		if (marsBdvFrame != null) {
-			final Interval viewInterval = marsBdvFrame.currentViewImageCoordinates();
+		if (bdvView != null) {
+			final Interval viewInterval = bdvView.currentViewImageCoordinates();
 			long viewWidth = (long) (viewInterval.max(0) - viewInterval.min(0));
 			long viewHeight = (long) (viewInterval.max(1) - viewInterval.min(1));
 			interval = Intervals.createMinMax( (long) (viewInterval.min(0) + viewWidth*0.2 ), (long) (viewInterval.min(1) + viewHeight*0.2 ), 0, 
@@ -260,7 +254,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	@SuppressWarnings("unchecked")
 	private <T extends RealType<T> & NativeType<T>> List<DNASegment> findDNAsInT(int t)
 	{
-		Source<T> bdvSource = marsBdvFrame.getSource(source);
+		Source<T> bdvSource = (Source<T>) bdvView.getSource(source);
 		
 		//Remove the Z dimension
 		RandomAccessibleInterval<T> img = Views.hyperSlice(bdvSource.getSource(t, 0), 2, 0);
@@ -315,10 +309,10 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		if (preview) {
 			if (previewOverlay == null) previewOverlay = new DnaMoleculePreviewOverlay();
 			if (!activeOverlay) {
-				overlaySource = BdvFunctions.showOverlay(previewOverlay, "DNA-Preview", Bdv
-								                    .options().addTo(marsBdvFrame.getBdvHandle()));
+				bdvView.showOverlay(previewOverlay, "DNA-Preview");
 				activeOverlay = true;
 			}
+			else bdvView.repaintOverlays();
 			
 			//HACK Find the frame and add window listener to make sure 
 			//the preview is removed when the window is closed.
@@ -335,8 +329,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	
 	@Override
 	public void cancel() {
-		if (activeOverlay && overlaySource != null) overlaySource.removeFromBdv();
-		if (activeOverlay && previewOverlay != null) marsBdvFrame.getBdvHandle().getViewerPanel().getDisplay().overlays().remove( previewOverlay );
+		if (activeOverlay && previewOverlay != null) bdvView.removeOverlay(previewOverlay);
 		activeOverlay = false;
 	}
 	
@@ -347,14 +340,10 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	
 	protected void setSelectionRegion() {
 		if (selectionInProgress) return;
-		final Interval viewInterval = marsBdvFrame.currentViewImageCoordinates();
+		final Interval viewInterval = bdvView.currentViewImageCoordinates();
 		long viewWidth = (long) (viewInterval.max(0) - viewInterval.min(0));
 		long viewHeight = (long) (viewInterval.max(1) - viewInterval.min(1));
 
-		final AffineTransform3D imageTransform = new AffineTransform3D();
-		//We must give the dialog the image transform. This should be no transform 
-		//because we always build the view around one channel that is not transformed.
-		imageTransform.set(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
 		
 		ExecutorService backgroundThread = Executors.newSingleThreadExecutor();
 		final Interval initialInterval = Intervals.createMinMax( (long) (viewInterval.min(0) + viewWidth*0.2 ), (long) (viewInterval.min(1) + viewHeight*0.2 ), 0, 
@@ -364,15 +353,12 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		final Interval rangeInterval = Intervals.createMinMax( 0, 0, 0, archive.getMetadata(0).getImage(0).getSizeX(), archive.getMetadata(0).getImage(0).getSizeY(), 0 );
 		backgroundThread.submit(() -> {
 			selectionInProgress = true;
-			final TransformedBoxSelectionDialog.Result result = BdvFunctions.selectBox(
-				  marsBdvFrame.getBdvHandle(),
-					imageTransform,
-					initialInterval,
-					rangeInterval,
-					BoxSelectionOptions.options()
-							.title( "Select region" ));
+			final Interval result = bdvView.selectRegion(initialInterval, rangeInterval);
 			selectionInProgress = false;
-			if (result.isValid()) interval = result.getInterval();
+			if (result != null) {
+				interval = result;
+				bdvView.repaintOverlays();
+			}
 		});
 		backgroundThread.shutdown();
 	}
@@ -390,8 +376,8 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 				
 				//Build molecule record with DNA location
 				Molecule molecule = archive.createMolecule(MarsMath.getUUID58(), table);
-				molecule.setMetadataUID(marsBdvFrame.getMetadataUID());
-				molecule.setImage(archive.getMetadata(marsBdvFrame.getMetadataUID()).getImage(0).getImageID());
+				molecule.setMetadataUID(bdvView.getMetadataUID());
+				molecule.setImage(archive.getMetadata(bdvView.getMetadataUID()).getImage(0).getImageID());
 				molecule.setParameter("Dna_Top_X1", segment.getX1());
 				molecule.setParameter("Dna_Top_Y1", segment.getY1());
 				molecule.setParameter("Dna_Bottom_X2", segment.getX2());
@@ -415,17 +401,17 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 			addInputParameterLog(builder);
 			log += builder.buildParameterList();
 			log += "\n" + LogBuilder.endBlock();
-			archive.getMetadata(marsBdvFrame.getMetadataUID()).logln(log);
+			archive.getMetadata(bdvView.getMetadataUID()).logln(log);
 			
 			archive.getWindow().unlock();
 			final String lastUID = uids.get(uids.size() - 1);
 			Platform.runLater(() -> ((AbstractMoleculeArchiveFxFrame) archive.getWindow()).getMoleculesTab().setSelectedMolecule(lastUID));
-			marsBdvFrame.setMolecule(archive.get(lastUID));
+			bdvView.setMolecule(archive.get(lastUID));
 		}
 	}
 	
 	private void addInputParameterLog(LogBuilder builder) {
-		builder.addParameter("Metadata UID", marsBdvFrame.getMetadataUID());
+		builder.addParameter("Metadata UID", bdvView.getMetadataUID());
 		builder.addParameter("Region", "(" + interval.min(0) + ", " + interval.min(1) + ") to (" + interval.max(0) + ", " + interval.max(1) + ")");
 		builder.addParameter("Source", source);
 		builder.addParameter("Gaussian smoothing sigma", String.valueOf(
@@ -452,7 +438,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		builder.addParameter("Fit 2nd order", String.valueOf(fitSecondOrder));
 	}
 	
-	public class DnaMoleculePreviewOverlay extends BdvOverlay {
+	public class DnaMoleculePreviewOverlay extends MarsBdvOverlay {
 		private Color intersectionFillColor = new Color( 0x88994499, true );
 		//https://github.com/bigdataviewer/bigdataviewer-core/blob/9d54b96f2b789ccd21e828db17cd41944bd18704/src/main/java/bdv/tools/boundingbox/TransformedBoxOverlay.java
 		
@@ -467,7 +453,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 			g.setPaint( intersectionFillColor );
 			g.fillRect((int) selection.min(0), (int) selection.min(1), (int)(selection.max(0) - selection.min(0)), (int)(selection.max(1) - selection.min(1)));
 			
-		  segments = findDNAsInT(info.getTimePointIndex());
+		  segments = findDNAsInT(getTimePointIndex());
 		  
 			if (segments.size() > 0) {
 				for (DNASegment segment : segments) {
@@ -515,24 +501,19 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
         														 (long) x2, (long) y2);
 		}
 
-		private Color getColor() {
-			int alpha = (int) info.getDisplayRangeMax();
-
-			if (alpha > 255 || alpha < 0) alpha = 255;
-
-			final int r = ARGBType.red(info.getColor().get());
-			final int g = ARGBType.green(info.getColor().get());
-			final int b = ARGBType.blue(info.getColor().get());
-			return new Color(r, g, b, alpha);
-		}
 	}
 	
+	/** The viewer this command was opened from. */
+	public void setBdvView(MarsBdvView bdvView) {
+		this.bdvView = bdvView;
+	}
+
+	public MarsBdvView getBdvView() {
+		return bdvView;
+	}
+
 	public void setMarsBdvFrame(MarsBdvFrame marsBdvFrame) {
-		this.marsBdvFrame = marsBdvFrame;
-	}
-	
-	public MarsBdvFrame getMarsBdvFrame() {
-		return marsBdvFrame;
+		setBdvView(marsBdvFrame);
 	}
 	
 	public void setArchive(MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive) {

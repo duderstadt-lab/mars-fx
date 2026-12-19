@@ -46,9 +46,6 @@ import de.mpg.biochem.mars.fx.dialogs.RoverConfirmationDialog;
 import de.mpg.biochem.mars.fx.dialogs.ShowVideoDialog;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
 import de.mpg.biochem.mars.image.DNASegment;
-import de.mpg.biochem.mars.table.MarsTable;
-import de.mpg.biochem.mars.util.LogBuilder;
-import de.mpg.biochem.mars.util.MarsMath;
 import javafx.application.Platform;
 import net.imagej.ops.Initializable;
 
@@ -279,47 +276,8 @@ public class DnaMoleculeCard extends AbstractJsonConvertibleRecord implements
 	}
 
 	protected void createDNAmoleculeRecords(List<DNASegment> segments) {
-		if (archive != null) {
-			archive.getWindow().lock();
-			List<String> uids = new ArrayList<>();
-			for (DNASegment segment : segments) {
-				//Add an empty table...
-				MarsTable table = new MarsTable("table");
-
-				//Build molecule record with DNA location
-				Molecule molecule = archive.createMolecule(MarsMath.getUUID58(), table);
-				molecule.setMetadataUID(marsBdvFrame.getMetadataUID());
-				molecule.setImage(archive.getMetadata(marsBdvFrame.getMetadataUID()).getImage(0).getImageID());
-				molecule.setParameter("Dna_Top_X1", segment.getX1());
-				molecule.setParameter("Dna_Top_Y1", segment.getY1());
-				molecule.setParameter("Dna_Bottom_X2", segment.getX2());
-				molecule.setParameter("Dna_Bottom_Y2", segment.getY2());
-
-				molecule.addTag("Bdv Draw DNA");
-				//add to archive
-				archive.put(molecule);
-				//should add something to the archive log ... logService.info("Added DnaMolecule record " + molecule.getUID());
-				uids.add(molecule.getUID());
-			}
-
-			LogBuilder builder = new LogBuilder();
-			String log = LogBuilder.buildTitleBlock("Bdv Drawn DNA");
-
-			String uidList = uids.get(0);
-			for (int i = 1; i < uids.size(); i++)
-				uidList = uidList + ", " + uids.get(i);
-
-			builder.addParameter("Created DnaMolecules", uidList);
-			builder.addParameter("Metadata UID", marsBdvFrame.getMetadataUID());
-			log += builder.buildParameterList();
-			log += "\n" + LogBuilder.endBlock();
-			archive.getMetadata(marsBdvFrame.getMetadataUID()).logln(log);
-
-			archive.getWindow().unlock();
-			final String lastUID = uids.get(uids.size() - 1);
-			Platform.runLater(() -> ((AbstractMoleculeArchiveFxFrame) archive.getWindow()).getMoleculesTab().setSelectedMolecule(lastUID));
-			marsBdvFrame.setMolecule(archive.get(lastUID));
-		}
+		if (archive != null) marsBdvFrame.setMolecule(archive.get(DnaRecords.create(
+			archive, marsBdvFrame.getMetadataUID(), segments)));
 	}
 
 	@Override

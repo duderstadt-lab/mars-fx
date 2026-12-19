@@ -28,14 +28,9 @@
  */
 package de.mpg.biochem.mars.fx.bdv.commands;
 
-import bdv.tools.boundingbox.BoxSelectionOptions;
-import bdv.tools.boundingbox.TransformedBoxSelectionDialog;
-import bdv.util.Bdv;
-import bdv.util.BdvFunctions;
-import bdv.util.BdvOverlay;
-import bdv.util.BdvOverlaySource;
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.image.MarsImageUtils;
 import de.mpg.biochem.mars.image.Peak;
 import de.mpg.biochem.mars.image.PeakShape;
@@ -81,7 +76,6 @@ import net.imglib2.roi.labeling.LabelRegions;
 import net.imglib2.type.NativeType;
 import net.imglib2.type.logic.BitType;
 import net.imglib2.type.logic.BoolType;
-import net.imglib2.type.numeric.ARGBType;
 import net.imglib2.type.numeric.RealType;
 import net.imglib2.type.numeric.integer.UnsignedShortType;
 import net.imglib2.util.Intervals;
@@ -142,7 +136,7 @@ Initializable, Previewable
 	/**
 	 * IMAGE
 	 */
-	private MarsBdvFrame marsBdvFrame;
+	private MarsBdvView bdvView;
 	
 	private MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive;
 
@@ -198,7 +192,7 @@ Initializable, Previewable
 	public void initialize() {
 		final MutableModuleItem<String> channelItems = getInfo().getMutableInput(
 			"source", String.class);
-		channelItems.setChoices(marsBdvFrame.getSourceNames());
+		channelItems.setChoices(bdvView.getSourceNames());
 	}
 
 	// Loads all N5 sources for a metadata record up front, single-threaded.
@@ -271,7 +265,7 @@ Initializable, Previewable
 				else
 					metadata.logln(successMessage);
 			});
-		else archive.getMetadata(marsBdvFrame.getMetadataUID()).logln(successMessage);
+		else archive.getMetadata(bdvView.getMetadataUID()).logln(successMessage);
 		archive.getWindow().unlock();
 		sourceLoader.close();
 	}
@@ -404,12 +398,17 @@ Initializable, Previewable
 		builder.addParameter("Source", source);
 	}
 	
-	public void setMarsBdvFrame(MarsBdvFrame marsBdvFrame) {
-		this.marsBdvFrame = marsBdvFrame;
+	/** The viewer this command was opened from. */
+	public void setBdvView(MarsBdvView bdvView) {
+		this.bdvView = bdvView;
 	}
-	
-	public MarsBdvFrame getMarsBdvFrame() {
-		return marsBdvFrame;
+
+	public MarsBdvView getBdvView() {
+		return bdvView;
+	}
+
+	public void setMarsBdvFrame(MarsBdvFrame marsBdvFrame) {
+		setBdvView(marsBdvFrame);
 	}
 	
 	public void setArchive(MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive) {

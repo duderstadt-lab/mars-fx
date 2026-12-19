@@ -51,7 +51,6 @@ import net.imglib2.neighborsearch.RadiusNeighborSearchOnKDTree;
 import net.imglib2.realtransform.AffineTransform2D;
 import net.imglib2.realtransform.AffineTransform3D;
 import net.imglib2.type.NativeType;
-import net.imglib2.type.numeric.ARGBType;
 import net.imglib2.type.numeric.RealType;
 import net.imglib2.type.numeric.real.FloatType;
 import net.imglib2.util.Intervals;
@@ -73,14 +72,10 @@ import org.scijava.ui.UIService;
 import org.scijava.widget.Button;
 import org.scijava.widget.NumberWidget;
 
-import bdv.tools.boundingbox.BoxSelectionOptions;
-import bdv.tools.boundingbox.TransformedBoxSelectionDialog;
-import bdv.util.Bdv;
-import bdv.util.BdvFunctions;
-import bdv.util.BdvOverlay;
-import bdv.util.BdvOverlaySource;
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvFrame;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
+import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.image.DNASegment;
 import de.mpg.biochem.mars.image.MarsImageUtils;
 import de.mpg.biochem.mars.image.Peak;
@@ -119,7 +114,7 @@ Initializable, Previewable
 	/**
 	 * IMAGE
 	 */
-	private MarsBdvFrame marsBdvFrame;
+	private MarsBdvView bdvView;
 	
 	private MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive;
 	
@@ -252,7 +247,6 @@ Initializable, Previewable
 	
 	private Interval interval;
 	private PeakPreviewOverlay previewOverlay;
-	private BdvOverlaySource<?> overlaySource;
 	private boolean activeOverlay = false;
 	private boolean selectionInProgress = false;
 	
@@ -260,10 +254,10 @@ Initializable, Previewable
 	public void initialize() {
 		final MutableModuleItem<String> channelItems = getInfo().getMutableInput(
 			"source", String.class);
-		channelItems.setChoices(marsBdvFrame.getSourceNames());
+		channelItems.setChoices(bdvView.getSourceNames());
 		
-		if (marsBdvFrame != null) {
-			final Interval viewInterval = marsBdvFrame.currentViewImageCoordinates();
+		if (bdvView != null) {
+			final Interval viewInterval = bdvView.currentViewImageCoordinates();
 			long viewWidth = (long) (viewInterval.max(0) - viewInterval.min(0));
 			long viewHeight = (long) (viewInterval.max(1) - viewInterval.min(1));
 			interval = Intervals.createMinMax( (long) (viewInterval.min(0) + viewWidth*0.2 ), (long) (viewInterval.min(1) + viewHeight*0.2 ), 0, 
@@ -301,7 +295,7 @@ Initializable, Previewable
 				}
 			}
 			
-			long[] dims = marsBdvFrame.getSourceDimensions(source);
+			long[] dims = bdvView.getSourceDimensions(source);
 		
 			long timepoints = dims[dims.length - 1];
 			
@@ -347,7 +341,7 @@ Initializable, Previewable
 			SingleMoleculeArchive tracksArchive = new SingleMoleculeArchive("tracking results container");
 			
 			
-			MarsOMEMetadata metadata = (MarsOMEMetadata) archive.getMetadata(marsBdvFrame.getMetadataUID());
+			MarsOMEMetadata metadata = (MarsOMEMetadata) archive.getMetadata(bdvView.getMetadataUID());
 			//We set the metadata to point at the current metadata record. This will allow for setting dt correcting.
 			tracksArchive.putMetadata(metadata);
 			
@@ -356,7 +350,7 @@ Initializable, Previewable
 			
 			if (tracksArchive.getNumberOfMolecules() == 0) {
 				logService.info("MarsDNAPeakTrackerBdvCommand: No tracks found for current settings.");
-				logService.info("DnaMolecule " + marsBdvFrame.getSelectedMolecule().getUID() + " left unchanged.");
+				logService.info("DnaMolecule " + bdvView.getSelectedMolecule().getUID() + " left unchanged.");
 				return;
 			}
 			
@@ -364,7 +358,7 @@ Initializable, Previewable
 			
 			archive.getWindow().lock();
 			
-			Molecule dnaMolecule = marsBdvFrame.getSelectedMolecule();
+			Molecule dnaMolecule = bdvView.getSelectedMolecule();
 			MarsTable dnaMoleculeTable = (replaceAllTracks) ? new MarsTable() : dnaMolecule.getTable();
 			
 			DNASegment dnaSegment = new DNASegment(dnaMolecule.getParameter("Dna_Top_X1"), dnaMolecule.getParameter("Dna_Top_Y1"),
@@ -387,14 +381,14 @@ Initializable, Previewable
 			addInputParameterLog(builder);
 			log += builder.buildParameterList();
 			log += "\n" + LogBuilder.endBlock();
-			archive.getMetadata(marsBdvFrame.getMetadataUID()).logln(log);
+			archive.getMetadata(bdvView.getMetadataUID()).logln(log);
 			
 			archive.getWindow().unlock();
 		}
 	}
 	
 	private void addInputParameterLog(LogBuilder builder) {
-		builder.addParameter("Metadata UID", marsBdvFrame.getMetadataUID());
+		builder.addParameter("Metadata UID", bdvView.getMetadataUID());
 		builder.addParameter("Region", "(" + interval.min(0) + ", " + interval.min(1) + ") to (" + interval.max(0) + ", " + interval.max(1) + ")");
 		builder.addParameter("Source", source);
 		builder.addParameter("Use DoG filter", String.valueOf(useDogFilter));
@@ -518,7 +512,7 @@ Initializable, Previewable
 	private <T extends RealType<T> & NativeType<T>> List<Peak> findPeaksInT(
 		int t, boolean useDogFilter, boolean integrate, boolean integrateAllSources)
 	{
-		Source<T> bdvSource = marsBdvFrame.getSource(source);
+		Source<T> bdvSource = (Source<T>) bdvView.getSource(source);
 
 		//Remove the Z dimension
 		RandomAccessibleInterval<T> img = Views.hyperSlice(bdvSource.getSource(t, 0), 2, 0);
@@ -547,7 +541,7 @@ Initializable, Previewable
 			integrationInnerRadius, integrationOuterRadius);
 
 		if (integrate && integrateAllSources) {
-			List<String> otherSourceNames = (List<String>) marsBdvFrame.getSourceNames();
+			List<String> otherSourceNames = (List<String>) bdvView.getSourceNames();
 			for (String otherSourceName : otherSourceNames) {
 				if (otherSourceName.equals(source)) continue;
 				integrateOtherSource(otherSourceName, t, peaks, bdvSourceTransform);
@@ -581,7 +575,7 @@ Initializable, Previewable
 		String otherSourceName, int t, List<Peak> peaks,
 		AffineTransform3D primaryTransform)
 	{
-		Source<T> otherBdvSource = marsBdvFrame.getSource(otherSourceName);
+		Source<T> otherBdvSource = (Source<T>) bdvView.getSource(otherSourceName);
 
 		RandomAccessibleInterval<T> otherImg = Views.hyperSlice(otherBdvSource
 			.getSource(t, 0), 2, 0);
@@ -648,10 +642,10 @@ Initializable, Previewable
 		if (preview) {
 			if (previewOverlay == null) previewOverlay = new PeakPreviewOverlay();
 			if (!activeOverlay) {
-				overlaySource = BdvFunctions.showOverlay(previewOverlay, "Peak-Preview", Bdv
-								                    .options().addTo(marsBdvFrame.getBdvHandle()));
+				bdvView.showOverlay(previewOverlay, "Peak-Preview");
 				activeOverlay = true;
 			}
+			else bdvView.repaintOverlays();
 			
 			//HACK Find the frame and add window listener to make sure 
 			//the preview is removed when the window is closed.
@@ -668,8 +662,7 @@ Initializable, Previewable
 	
 	@Override
 	public void cancel() {
-		if (activeOverlay && overlaySource != null) overlaySource.removeFromBdv();
-		if (activeOverlay && previewOverlay != null) marsBdvFrame.getBdvHandle().getViewerPanel().getDisplay().overlays().remove( previewOverlay );
+		if (activeOverlay && previewOverlay != null) bdvView.removeOverlay(previewOverlay);
 		activeOverlay = false;
 	}
 	
@@ -680,31 +673,24 @@ Initializable, Previewable
 
 	protected void setSelectionRegion() {
 		if (selectionInProgress) return;
-		final Interval viewInterval = marsBdvFrame.currentViewImageCoordinates();
+		final Interval viewInterval = bdvView.currentViewImageCoordinates();
 		long viewWidth = (long) (viewInterval.max(0) - viewInterval.min(0));
 		long viewHeight = (long) (viewInterval.max(1) - viewInterval.min(1));
 
-		final AffineTransform3D imageTransform = new AffineTransform3D();
-		//We must give the dialog the image transform. This should be no transform 
-		//because we always build the view around one channel that is not transformed.
-		imageTransform.set(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
 		
 		ExecutorService backgroundThread = Executors.newSingleThreadExecutor();
 		final Interval initialInterval = Intervals.createMinMax( (long) (viewInterval.min(0) + viewWidth*0.2 ), (long) (viewInterval.min(1) + viewHeight*0.2 ), 0, 
 																	                           (long) (viewInterval.min(0) + viewWidth*0.8 ), (long) (viewInterval.min(1) + viewHeight*0.8 ), 0);
-		MarsMetadata metadata = archive.getMetadata(marsBdvFrame.getMetadataUID());
+		MarsMetadata metadata = archive.getMetadata(bdvView.getMetadataUID());
 		final Interval rangeInterval = Intervals.createMinMax( 0, 0, 0, metadata.getImage(0).getSizeX(), metadata.getImage(0).getSizeY(), 0 );
 		backgroundThread.submit(() -> {
 			selectionInProgress = true;
-			final TransformedBoxSelectionDialog.Result result = BdvFunctions.selectBox(
-				  marsBdvFrame.getBdvHandle(),
-					imageTransform,
-					initialInterval,
-					rangeInterval,
-					BoxSelectionOptions.options()
-							.title( "Select region" ));
+			final Interval result = bdvView.selectRegion(initialInterval, rangeInterval);
 			selectionInProgress = false;
-			if (result.isValid()) interval = result.getInterval();
+			if (result != null) {
+				interval = result;
+				bdvView.repaintOverlays();
+			}
 		});
 		backgroundThread.shutdown();
 	}
@@ -725,7 +711,7 @@ Initializable, Previewable
 		return new RadiusNeighborSearchOnKDTree<MoleculePosition>(moleculesTree);
 	}
 	
-	public class PeakPreviewOverlay extends BdvOverlay {
+	public class PeakPreviewOverlay extends MarsBdvOverlay {
 		private Color intersectionFillColor = new Color( 0x88994499, true );
 		//https://github.com/bigdataviewer/bigdataviewer-core/blob/9d54b96f2b789ccd21e828db17cd41944bd18704/src/main/java/bdv/tools/boundingbox/TransformedBoxOverlay.java
 		
@@ -740,7 +726,7 @@ Initializable, Previewable
 			g.setPaint( intersectionFillColor );
 			g.fillRect((int) selection.min(0), (int) selection.min(1), (int)(selection.max(0) - selection.min(0)), (int)(selection.max(1) - selection.min(1)));
 			
-		  List<Peak> peaks = findPeaksInT(info.getTimePointIndex(), true, true, false);
+		  List<Peak> peaks = findPeaksInT(getTimePointIndex(), true, true, false);
 		  
 			if (peaks.size() > 0) {
 				g.setColor(getColor());
@@ -784,24 +770,19 @@ Initializable, Previewable
         														 (long) x2, (long) y2);
 		}
 
-		private Color getColor() {
-			int alpha = (int) info.getDisplayRangeMax();
-
-			if (alpha > 255 || alpha < 0) alpha = 255;
-
-			final int r = ARGBType.red(info.getColor().get());
-			final int g = ARGBType.green(info.getColor().get());
-			final int b = ARGBType.blue(info.getColor().get());
-			return new Color(r, g, b, alpha);
-		}
 	}
 	
+	/** The viewer this command was opened from. */
+	public void setBdvView(MarsBdvView bdvView) {
+		this.bdvView = bdvView;
+	}
+
+	public MarsBdvView getBdvView() {
+		return bdvView;
+	}
+
 	public void setMarsBdvFrame(MarsBdvFrame marsBdvFrame) {
-		this.marsBdvFrame = marsBdvFrame;
-	}
-	
-	public MarsBdvFrame getMarsBdvFrame() {
-		return marsBdvFrame;
+		setBdvView(marsBdvFrame);
 	}
 	
 	public void setArchive(MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive) {
