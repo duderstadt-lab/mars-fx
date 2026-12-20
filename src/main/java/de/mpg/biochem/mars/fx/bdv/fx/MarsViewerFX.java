@@ -454,14 +454,11 @@ public class MarsViewerFX extends BorderPane {
 	}
 
 	/**
-	 * Sets the display range of all sources from the histogram of the current
-	 * source, as the BigDataViewer window does when it opens. Returns at once
-	 * and reads the image in the background.
+	 * Sets the display range of every source from its own histogram, as
+	 * {@link #autoContrast} does for one.
 	 */
-	public void initBrightness() {
-		estimateRange(state.getCurrentSource(), range -> getConverterSetupList()
-			.forEach(setup -> setup.setDisplayRange(range.getMinBound(), range
-				.getMaxBound())));
+	public void autoContrastAll() {
+		state.getSources().forEach(this::autoContrast);
 	}
 
 	/**
@@ -503,11 +500,12 @@ public class MarsViewerFX extends BorderPane {
 	}
 
 	/**
-	 * Same as {@link #initBrightness()}, with the histogram of another version of
-	 * the current source. The volatile sources shown have no pixels until they
-	 * are loaded, so this is the one to use right after {@link #setSources}.
+	 * Sets the display range of all sources from the histogram of one, as the
+	 * BigDataViewer window does when it opens. The volatile sources shown have no
+	 * pixels until they are loaded, so this is the one to use right after
+	 * {@link #setSources}.
 	 *
-	 * @param source fully loaded version of the current source.
+	 * @param source fully loaded version of the first source.
 	 */
 	public void initBrightness(final Source<?> source) {
 		final Bounds range = ViewerSetup.estimateSourceRange(source, state

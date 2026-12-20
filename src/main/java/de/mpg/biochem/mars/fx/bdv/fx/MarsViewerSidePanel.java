@@ -680,10 +680,10 @@ public class MarsViewerSidePanel extends BorderPane {
 		fullView.setTooltip(new Tooltip("Show the whole image"));
 		fullView.setOnAction(e -> viewer.setFullView());
 
-		final Button autoContrast = new Button("Auto contrast");
-		autoContrast.setTooltip(new Tooltip(
-			"Set the range of all sources from the histogram of the first source, as when the image opens"));
-		autoContrast.setOnAction(e -> viewer.initBrightness());
+		final Button autoAll = new Button("Auto all");
+		autoAll.setTooltip(new Tooltip(
+			"Set the contrast range of every source from its own histogram (0.1% saturated at each end)"));
+		autoAll.setOnAction(e -> viewer.autoContrastAll());
 
 		final CheckBox physicalPixels = new CheckBox("Render at screen resolution");
 		physicalPixels.setTooltip(new Tooltip(
@@ -708,7 +708,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		grid.add(interpolationBox, 1, 0);
 		grid.add(new Label("Timepoint"), 0, 1);
 		grid.add(timeSpinner, 1, 1);
-		grid.add(new HBox(6, fullView, autoContrast), 0, 2, 2, 1);
+		grid.add(new HBox(6, fullView, autoAll), 0, 2, 2, 1);
 		grid.add(physicalPixels, 0, 3, 2, 1);
 		grid.add(renderStats, 0, 4, 2, 1);
 		return grid;
