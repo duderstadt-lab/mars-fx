@@ -442,6 +442,8 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			moleculesTab.getImagePane()))
 			if (pane != null && moleculesTab.getImagePane() != null) pane
 				.setMoleculeOpener(uid -> openMolecule(pane, uid));
+		if (moleculesTab.getImagePane() != null) moleculesTab.getImagePane()
+			.setMetadataOpener(this::openMetadata);
 
 		commentsTab = new CommentsTab(context);
 		tabSet.add(commentsTab);
@@ -512,6 +514,26 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		tabsContainer.applyCss();
 		tabsContainer.layout();
 		moleculesTab.getImagePane().continueFrom(clicked, view);
+	}
+
+	/**
+	 * Opens the record shown in the Image tab of the molecules in that of the
+	 * metadata records, with the same zoom, position and timepoint.
+	 *
+	 * @return the Image tab, or null if it could not be opened.
+	 */
+	private MarsImagePane openMetadata() {
+		if (archiveLocked.get()) return null;
+		final MarsImagePane from = moleculesTab.getImagePane();
+		final MarsViewerFX.View view = from.getViewer().getView();
+		if (!imageMetadataTab.openImage(from.getMetadataUID())) return null;
+		tabsContainer.getSelectionModel().select(imageMetadataTab.getTab());
+		// The size of the image decides how the view fits.
+		tabsContainer.applyCss();
+		tabsContainer.layout();
+		final MarsImagePane pane = imageMetadataTab.getImagePane();
+		pane.continueFrom(from, view);
+		return pane;
 	}
 
 	protected void updateAccelerators() {

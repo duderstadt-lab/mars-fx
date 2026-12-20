@@ -36,15 +36,18 @@ import java.util.function.Consumer;
 import java.util.function.DoublePredicate;
 import java.util.function.Supplier;
 
+import org.kordamp.ikonli.material.Material;
 import org.scijava.command.DynamicCommand;
 
 import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
 import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
+import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.molecule.Molecule;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBase;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
@@ -149,6 +152,32 @@ public abstract class ImageSection {
 			.moleculeSelectedProperty().not());
 		button.setOnAction(e -> CommandDialog.open(button.getScene().getWindow(),
 			host, pane, pane.getContext(), command, configure));
+		return button;
+	}
+
+	/**
+	 * Makes a tool that creates molecules available in the Image tab of the
+	 * molecules too, with a {@link #metadataToolButton} with the same text. Only
+	 * for the Image tab of the metadata records, where these tools work.
+	 */
+	protected <B extends ButtonBase> B metadataTool(final B button) {
+		pane.addTool(button);
+		return button;
+	}
+
+	/**
+	 * A button for the Image tab of the molecules that switches to that of the
+	 * metadata records and starts the {@link #metadataTool} with this text.
+	 */
+	protected Button metadataToolButton(final String text,
+		final String tooltip)
+	{
+		final Button button = new Button(text);
+		button.setGraphic(ActionUtils.icon(Material.OPEN_IN_NEW, "1.0em"));
+		button.setTooltip(new Tooltip(tooltip +
+			".\nSwitches to the Image View in the Metadata tab."));
+		button.setMaxWidth(Double.MAX_VALUE);
+		button.setOnAction(e -> pane.startInMetadata(text));
 		return button;
 	}
 

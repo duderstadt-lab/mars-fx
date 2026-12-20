@@ -166,6 +166,10 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		});
 	}
 
+	public void showImageTab() {
+		tabPane.getSelectionModel().select(imageTab);
+	}
+
 	public MarsImagePane getImagePane() {
 		return imagePane;
 	}

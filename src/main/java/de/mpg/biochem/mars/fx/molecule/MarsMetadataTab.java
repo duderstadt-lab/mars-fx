@@ -46,6 +46,16 @@ public interface MarsMetadataTab<C extends MetadataSubPane, O extends MetadataSu
 	public MarsMetadata getSelectedMetadata();
 	
 
+	/**
+	 * Selects a record and opens its Image tab. Clears the search if it hides the
+	 * record.
+	 *
+	 * @return false if there is no such record.
+	 */
+	public default boolean openImage(String UID) {
+		return false;
+	}
+
 	/** The content of the Image tab, or null if there is none. */
 	public default MarsImagePane getImagePane() {
 		return null;

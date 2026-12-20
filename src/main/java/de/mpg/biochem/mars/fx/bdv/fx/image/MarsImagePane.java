@@ -80,7 +80,11 @@ import de.mpg.biochem.mars.object.ObjectArchive;
 import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
 import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableBooleanValue;
+import javafx.beans.value.ObservableValue;
+import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ToggleButton;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.scene.layout.BorderPane;
@@ -135,6 +139,9 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	private final AtomicLong loadGeneration = new AtomicLong();
 
 	private Consumer<String> moleculeOpener;
+	private Supplier<MarsImagePane> metadataOpener;
+	// Buttons of the tools that can be started from the other Image tab.
+	private final Map<String, ButtonBase> tools = new HashMap<>();
 	// Shown instead of centering on this molecule once the record is loaded.
 	private View nextView;
 	private String nextViewUID;
@@ -183,6 +190,54 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	 */
 	public void setMoleculeOpener(final Consumer<String> moleculeOpener) {
 		this.moleculeOpener = moleculeOpener;
+	}
+
+	/**
+	 * Sets what opens the record shown here in the Image tab of the metadata
+	 * records, with the same view. It returns that pane, or null if it could not
+	 * be opened.
+	 */
+	public void setMetadataOpener(final Supplier<MarsImagePane> metadataOpener) {
+		this.metadataOpener = metadataOpener;
+	}
+
+	/** Registers a tool for {@link #startInMetadata}, by the text of its button. */
+	void addTool(final ButtonBase button) {
+		tools.put(button.getText(), button);
+	}
+
+	/** Switches to the Image tab of the metadata records and starts a tool. */
+	void startInMetadata(final String tool) {
+		final MarsImagePane target = metadataOpener == null ? null : metadataOpener
+			.get();
+		if (target != null) target.startWhenLoaded(tool);
+	}
+
+	private void startWhenLoaded(final String tool) {
+		if (loaded.get()) {
+			start(tool);
+			return;
+		}
+		final String uid = metaUID;
+		loaded.addListener(new ChangeListener<Boolean>() {
+
+			@Override
+			public void changed(final ObservableValue<? extends Boolean> ob,
+				final Boolean o, final Boolean n)
+			{
+				loaded.removeListener(this);
+				// After the view is set.
+				if (n && uid != null && uid.equals(metaUID)) Platform.runLater(
+					() -> start(tool));
+			}
+		});
+	}
+
+	private void start(final String tool) {
+		final ButtonBase button = tools.get(tool);
+		if (button instanceof ToggleButton) ((ToggleButton) button).setSelected(
+			true);
+		else if (button != null) button.fire();
 	}
 
 	// ---------------------------------------------------------------------
@@ -251,24 +306,31 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	/**
 	 * Shows the zoom, position and timepoint of a view instead of centering on
 	 * the molecule, and the overlays that are shown in another pane, for all
-	 * molecules. Called after the molecule clicked there is shown here.
+	 * molecules. Called after the molecule clicked there is shown here. In the
+	 * Image tab of the metadata records only the view is shown, of the record.
 	 *
 	 * @param other the pane where the molecule was clicked, may be this one.
 	 * @param view what it showed at that time.
 	 */
 	public void continueFrom(final MarsImagePane other, final View view) {
-		if (viewer == null || molecule == null) return;
+		final String uid = getShownUID();
+		if (viewer == null || uid == null) return;
 		if (loaded.get()) viewer.showView(view);
 		else {
 			nextView = view;
-			nextViewUID = molecule.getUID();
+			nextViewUID = uid;
 		}
-		if (other != this) for (ImageSection section : sections)
+		if (other != this && moleculeView) for (ImageSection section : sections)
 			other.sections.stream().filter(s -> s.getTitle().equals(section
 				.getTitle())).findFirst().ifPresent(s -> showSameOverlay(s, section));
 		// After the table of molecules, which takes the focus later.
 		final MarsViewerFX viewer = this.viewer;
 		Platform.runLater(viewer::focusImage);
+	}
+
+	private String getShownUID() {
+		if (!moleculeView) return metaUID;
+		return molecule == null ? null : molecule.getUID();
 	}
 
 	/** Switches on what is switched on in {@code from}, for all molecules. */
@@ -375,8 +437,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 					applySourceSettings(viewer);
 					loaded.set(true);
 					storeSourceSettings(false);
-					if (nextView != null && molecule != null && molecule.getUID().equals(
-						nextViewUID)) viewer.showView(nextView);
+					if (nextView != null && nextViewUID.equals(getShownUID())) viewer.showView(nextView);
 					else centerOnMolecule();
 					nextView = null;
 					CommandDialog.recordChanged(this);
@@ -426,6 +487,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			visible) -> sidePanelVisible = visible);
 		viewer = viewerPane.getViewer();
 		viewer.setShowRenderStats(false);
+		viewer.setTitle(moleculeView ? "Molecule View" : "Image View");
 		viewer.setRendering(rendering);
 		viewer.setClickFinder(this::findClick);
 		setCenter(viewerPane);
@@ -463,6 +525,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		captureSectionSettings();
 		sections.forEach(ImageSection::dispose);
 		sections.clear();
+		tools.clear();
 		locationSection = null;
 		if (viewer != null) {
 			viewerPane.closeBottomPanel();

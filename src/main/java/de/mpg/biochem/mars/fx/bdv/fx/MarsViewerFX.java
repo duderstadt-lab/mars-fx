@@ -191,6 +191,7 @@ public class MarsViewerFX extends BorderPane {
 	// Text over the image, as in a BigDataViewer window.
 	private final Label timepointLabel = infoLabel();
 	private final Label positionLabel = infoLabel();
+	private final Label titleLabel = infoLabel();
 	private boolean mouseInside = false;
 
 	// Overlays, drawn at the position of the image on screen.
@@ -330,7 +331,11 @@ public class MarsViewerFX extends BorderPane {
 		positionBox.setMouseTransparent(true);
 		positionBox.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
 		final Insets infoMargin = new Insets(6);
-		viewPane = new StackPane(canvasPane, positionBox, messageLabel);
+		viewPane = new StackPane(canvasPane, positionBox, titleLabel,
+			messageLabel);
+		titleLabel.setVisible(false);
+		StackPane.setAlignment(titleLabel, Pos.TOP_CENTER);
+		StackPane.setMargin(titleLabel, infoMargin);
 		StackPane.setAlignment(positionBox, Pos.TOP_RIGHT);
 		StackPane.setMargin(positionBox, infoMargin);
 		viewPane.setMinSize(0, 0);
@@ -444,6 +449,12 @@ public class MarsViewerFX extends BorderPane {
 		}
 		messageLabel.setText(message == null ? "" : message);
 		messageLabel.setVisible(message != null);
+	}
+
+	/** Sets the text shown at the top while there is an image, or "" for none. */
+	public void setTitle(final String title) {
+		titleLabel.setText(title);
+		updateTimepointLabel();
 	}
 
 	/** Removes all sources and ends the selection of a region. */
@@ -1101,6 +1112,8 @@ public class MarsViewerFX extends BorderPane {
 
 	private void updateTimepointLabel() {
 		timepointLabel.setVisible(state.getCurrentSource() != null);
+		titleLabel.setVisible(state.getCurrentSource() != null && !titleLabel
+			.getText().isEmpty());
 	}
 
 	private void updatePositionLabel() {
