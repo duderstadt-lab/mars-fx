@@ -58,6 +58,7 @@ import javafx.beans.property.SimpleBooleanProperty;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
@@ -81,6 +82,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.util.StringConverter;
@@ -111,6 +113,8 @@ public final class CommandDialog {
 	private final AtomicInteger lastChange = new AtomicInteger();
 	private volatile boolean closed = false;
 	private final BooleanProperty busy = new SimpleBooleanProperty(false);
+
+	private final BooleanProperty selecting = new SimpleBooleanProperty(false);
 
 	private final VBox content = new VBox(10);
 	private final Map<String, GridPane> tabs = new LinkedHashMap<>();
@@ -174,6 +178,19 @@ public final class CommandDialog {
 		});
 	}
 
+	/**
+	 * Turns the buttons and the preview in the window of a command off while the
+	 * user selects a region for it. May be called from any thread.
+	 */
+	public static void setSelecting(final Module command,
+		final boolean selecting)
+	{
+		Platform.runLater(() -> {
+			for (CommandDialog dialog : OPEN)
+				if (dialog.command == command) dialog.selecting.set(selecting);
+		});
+	}
+
 	private CommandDialog(final Window owner, final Object view,
 		final DynamicCommand command)
 	{
@@ -211,6 +228,23 @@ public final class CommandDialog {
 		stage.show();
 		stage.setMinWidth(stage.getWidth());
 		stage.setMinHeight(stage.getHeight());
+		if (command instanceof RegionCommand) {
+			moveAside();
+			worker.submit(() -> runSafely(() -> ((RegionCommand) command)
+				.selectRegion()));
+		}
+	}
+
+	/** Moves the window to the right of its owner, where it hides less of it. */
+	private void moveAside() {
+		final Window owner = stage.getOwner();
+		if (owner == null) return;
+		final List<Screen> screens = Screen.getScreensForRectangle(owner.getX() +
+			owner.getWidth() / 2, owner.getY() + owner.getHeight() / 2, 1, 1);
+		final Rectangle2D screen = (screens.isEmpty() ? Screen.getPrimary()
+			: screens.get(0)).getVisualBounds();
+		stage.setX(Math.max(screen.getMinX(), Math.min(owner.getX() + owner
+			.getWidth(), screen.getMaxX() - stage.getWidth())));
 	}
 
 	private void closed() {
@@ -333,7 +367,7 @@ public final class CommandDialog {
 
 		if (org.scijava.widget.Button.class.isAssignableFrom(type)) {
 			final Button button = new Button(getLabel(item));
-			button.disableProperty().bind(busy);
+			button.disableProperty().bind(busy.or(selecting));
 			button.setOnAction(e -> press(item));
 			addTooltip(item, button);
 			if (tabPane != null && !getGroup(style).isEmpty()) addRow(style, null,
@@ -356,6 +390,7 @@ public final class CommandDialog {
 			control instanceof CheckBox)
 		{
 			((CheckBox) control).setText(getLabel(item));
+			control.disableProperty().bind(selecting);
 			bottomBar.getChildren().add(control);
 		}
 		else addRow(style, getLabel(item), control);

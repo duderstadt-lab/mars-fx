@@ -66,7 +66,7 @@ import org.scijava.widget.NumberWidget;
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
-import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
+import de.mpg.biochem.mars.fx.dialogs.RegionCommand;
 import de.mpg.biochem.mars.fx.util.MarsN5ImageMetadata;
 import de.mpg.biochem.mars.image.MarsImageUtils;
 import de.mpg.biochem.mars.image.Peak;
@@ -93,7 +93,7 @@ import de.mpg.biochem.mars.util.MarsUtil;
  */
 @Plugin(type = Command.class, label = "Single-Molecule Peak Tracker")
 public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
-	Command, Initializable, Previewable
+	Command, Initializable, Previewable, RegionCommand
 {
 
 	private static final String WHOLE_IMAGE = "Whole image";
@@ -136,7 +136,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 
 	@Parameter(label = "Select region", style = "group:Input, align:center",
 		description = "Select the region to search for peaks",
-		callback = "setSelectionRegion", persist = false)
+		callback = "selectRegion", persist = false)
 	private Button regionSelectionButton;
 
 	/**
@@ -248,7 +248,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	private Interval interval;
 	private PeakPreviewOverlay previewOverlay;
 	private boolean activeOverlay = false;
-	private boolean selectionInProgress = false;
+	private final RegionSelector regionSelector = new RegionSelector(this);
 	private final AtomicInteger progressInteger = new AtomicInteger(0);
 
 	// The preview is computed off the paint thread: finding and fitting every
@@ -267,13 +267,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 			"source", String.class);
 		sourceItems.setChoices(bdvView.getSourceNames());
 
-		final Interval viewInterval = bdvView.currentViewImageCoordinates();
-		long viewWidth = viewInterval.max(0) - viewInterval.min(0);
-		long viewHeight = viewInterval.max(1) - viewInterval.min(1);
-		interval = Intervals.createMinMax((long) (viewInterval.min(0) + viewWidth *
-			0.2), (long) (viewInterval.min(1) + viewHeight * 0.2), 0,
-			(long) (viewInterval.min(0) + viewWidth * 0.8), (long) (viewInterval
-				.min(1) + viewHeight * 0.8), 0);
+		interval = RegionSelector.getDefaultRegion(bdvView);
 	}
 
 	@Override
@@ -598,6 +592,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 
 	@Override
 	public void cancel() {
+		regionSelector.cancel();
 		if (previewExecutor != null) previewExecutor.shutdownNow();
 		requestedPreviewKey = null;
 		previewKey = null;
@@ -610,35 +605,15 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 		if (!preview) cancel();
 	}
 
-	protected void setSelectionRegion() {
-		if (selectionInProgress) return;
-		final Interval viewInterval = bdvView.currentViewImageCoordinates();
-		long viewWidth = viewInterval.max(0) - viewInterval.min(0);
-		long viewHeight = viewInterval.max(1) - viewInterval.min(1);
-
-
-		final Interval initialInterval = Intervals.createMinMax((long) (viewInterval
-			.min(0) + viewWidth * 0.2), (long) (viewInterval.min(1) + viewHeight *
-				0.2), 0, (long) (viewInterval.min(0) + viewWidth * 0.8),
-			(long) (viewInterval.min(1) + viewHeight * 0.8), 0);
-		// Bound the selection by the source, which works without an OME image.
-		long[] dims = bdvView.getSourceDimensions(source);
-		final Interval rangeInterval = Intervals.createMinMax(0, 0, 0, dims[0],
-			dims[1], 0);
-
-		ExecutorService backgroundThread = Executors.newSingleThreadExecutor();
-		backgroundThread.submit(() -> {
-			selectionInProgress = true;
-			final Interval result = bdvView.selectRegion(initialInterval, rangeInterval);
-			selectionInProgress = false;
-			if (result != null) {
-				interval = result;
+	@Override
+	public void selectRegion() {
+		regionSelector.start(bdvView, (selected, wholeImage) -> {
+			if (wholeImage) region = WHOLE_IMAGE;
+			else {
+				interval = selected;
 				region = SELECTED_REGION;
-				CommandDialog.refresh(this);
-				bdvView.repaintOverlays();
 			}
 		});
-		backgroundThread.shutdown();
 	}
 
 	public class PeakPreviewOverlay extends MarsBdvOverlay {

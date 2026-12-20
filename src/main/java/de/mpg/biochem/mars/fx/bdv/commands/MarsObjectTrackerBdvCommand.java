@@ -31,6 +31,7 @@ package de.mpg.biochem.mars.fx.bdv.commands;
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
+import de.mpg.biochem.mars.fx.dialogs.RegionCommand;
 import de.mpg.biochem.mars.image.MarsImageUtils;
 import de.mpg.biochem.mars.image.Peak;
 import de.mpg.biochem.mars.image.PeakTracker;
@@ -92,7 +93,7 @@ import net.imglib2.view.IntervalView;
 
 @Plugin(type = Command.class, label = "Bdv Object Tracker")
 public class MarsObjectTrackerBdvCommand extends InteractiveCommand implements Command,
-Initializable, Previewable
+Initializable, Previewable, RegionCommand
 {
 
 	/**
@@ -138,7 +139,7 @@ Initializable, Previewable
 		
 	@Parameter(label = "Select region", style = "group:Input, align:center",
 		description = "Select region to search for Objects",
-		callback = "setSelectionRegion", persist = false)
+		callback = "selectRegion", persist = false)
 	private Button regionSelectionButton;
 	
 	/**
@@ -231,7 +232,7 @@ Initializable, Previewable
 	private Interval interval;
 	private ObjectPreviewOverlay previewOverlay;
 	private boolean activeOverlay = false;
-	private boolean selectionInProgress = false;
+	private final RegionSelector regionSelector = new RegionSelector(this);
 
 	//This maps from t to list of labels or shapes for the that time point.
 	private ConcurrentMap<Integer, List<Peak>> objectLabels;
@@ -244,11 +245,7 @@ Initializable, Previewable
 		channelItems.setChoices(bdvView.getSourceNames());
 		
 		if (bdvView != null) {
-			final Interval viewInterval = bdvView.currentViewImageCoordinates();
-			long viewWidth = (long) (viewInterval.max(0) - viewInterval.min(0));
-			long viewHeight = (long) (viewInterval.max(1) - viewInterval.min(1));
-			interval = Intervals.createMinMax( (long) (viewInterval.min(0) + viewWidth*0.2 ), (long) (viewInterval.min(1) + viewHeight*0.2 ), 0, 
-								                         (long) (viewInterval.min(0) + viewWidth*0.8 ), (long) (viewInterval.min(1) + viewHeight*0.8 ), 0);
+			interval = RegionSelector.getDefaultRegion(bdvView);
 		}
 	}
 	
@@ -548,6 +545,7 @@ Initializable, Previewable
 	
 	@Override
 	public void cancel() {
+		regionSelector.cancel();
 		if (activeOverlay && previewOverlay != null) bdvView.removeOverlay(previewOverlay);
 		activeOverlay = false;
 	}
@@ -557,28 +555,9 @@ Initializable, Previewable
 		if (!preview) cancel();
 	}
 
-	protected void setSelectionRegion() {
-		if (selectionInProgress) return;
-		final Interval viewInterval = bdvView.currentViewImageCoordinates();
-		long viewWidth = (long) (viewInterval.max(0) - viewInterval.min(0));
-		long viewHeight = (long) (viewInterval.max(1) - viewInterval.min(1));
-
-
-		ExecutorService backgroundThread = Executors.newSingleThreadExecutor();
-		final Interval initialInterval = Intervals.createMinMax( (long) (viewInterval.min(0) + viewWidth*0.2 ), (long) (viewInterval.min(1) + viewHeight*0.2 ), 0,
-																	                           (long) (viewInterval.min(0) + viewWidth*0.8 ), (long) (viewInterval.min(1) + viewHeight*0.8 ), 0);
-		MarsMetadata metadata = archive.getMetadata(bdvView.getMetadataUID());
-		final Interval rangeInterval = Intervals.createMinMax( 0, 0, 0, metadata.getImage(0).getSizeX(), metadata.getImage(0).getSizeY(), 0 );
-		backgroundThread.submit(() -> {
-			selectionInProgress = true;
-			final Interval result = bdvView.selectRegion(initialInterval, rangeInterval);
-			selectionInProgress = false;
-			if (result != null) {
-				interval = result;
-				bdvView.repaintOverlays();
-			}
-		});
-		backgroundThread.shutdown();
+	@Override
+	public void selectRegion() {
+		regionSelector.start(bdvView, (selected, wholeImage) -> interval = selected);
 	}
 	
 	public class ObjectPreviewOverlay extends MarsBdvOverlay {

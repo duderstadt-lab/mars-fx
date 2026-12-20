@@ -34,8 +34,6 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import net.imagej.ops.OpService;
 import net.imglib2.Interval;
@@ -63,6 +61,7 @@ import org.scijava.widget.Button;
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
+import de.mpg.biochem.mars.fx.dialogs.RegionCommand;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
 import de.mpg.biochem.mars.image.DNAFinder;
 import de.mpg.biochem.mars.image.DNASegment;
@@ -91,7 +90,7 @@ import javafx.application.Platform;
  */
 @Plugin(type = Command.class, label = "Bdv DNA Finder")
 public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Command,
-	Initializable, Previewable
+	Initializable, Previewable, RegionCommand
 {
 
 	/**
@@ -139,7 +138,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	
 	@Parameter(label = "Select region", style = "group:Input, align:center",
 			description = "Select region to search for DNAs",
-			callback = "setSelectionRegion", persist = false)
+			callback = "selectRegion", persist = false)
 	private Button regionSelectionButton;
 
 	/**
@@ -222,7 +221,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	
 	private Interval interval;
 	private DnaMoleculePreviewOverlay previewOverlay;
-	private boolean selectionInProgress = false;
+	private final RegionSelector regionSelector = new RegionSelector(this);
 	private boolean activeOverlay = false;
 	private List<DNASegment> segments;
 
@@ -233,11 +232,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		channelItems.setChoices(bdvView.getSourceNames());
 		
 		if (bdvView != null) {
-			final Interval viewInterval = bdvView.currentViewImageCoordinates();
-			long viewWidth = (long) (viewInterval.max(0) - viewInterval.min(0));
-			long viewHeight = (long) (viewInterval.max(1) - viewInterval.min(1));
-			interval = Intervals.createMinMax( (long) (viewInterval.min(0) + viewWidth*0.2 ), (long) (viewInterval.min(1) + viewHeight*0.2 ), 0, 
-								                         (long) (viewInterval.min(0) + viewWidth*0.8 ), (long) (viewInterval.min(1) + viewHeight*0.8 ), 0);
+			interval = RegionSelector.getDefaultRegion(bdvView);
 		}
 	}
 
@@ -314,6 +309,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	
 	@Override
 	public void cancel() {
+		regionSelector.cancel();
 		if (activeOverlay && previewOverlay != null) bdvView.removeOverlay(previewOverlay);
 		activeOverlay = false;
 	}
@@ -323,29 +319,9 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		if (!preview) cancel();
 	}
 	
-	protected void setSelectionRegion() {
-		if (selectionInProgress) return;
-		final Interval viewInterval = bdvView.currentViewImageCoordinates();
-		long viewWidth = (long) (viewInterval.max(0) - viewInterval.min(0));
-		long viewHeight = (long) (viewInterval.max(1) - viewInterval.min(1));
-
-		
-		ExecutorService backgroundThread = Executors.newSingleThreadExecutor();
-		final Interval initialInterval = Intervals.createMinMax( (long) (viewInterval.min(0) + viewWidth*0.2 ), (long) (viewInterval.min(1) + viewHeight*0.2 ), 0, 
-																	                           (long) (viewInterval.min(0) + viewWidth*0.8 ), (long) (viewInterval.min(1) + viewHeight*0.8 ), 0);
-		
-		//TODO make sure the currently selected Metadata is the one whose size is retrieved in the future.. This assumes all metadata records would be for images of similar sizes...
-		final Interval rangeInterval = Intervals.createMinMax( 0, 0, 0, archive.getMetadata(0).getImage(0).getSizeX(), archive.getMetadata(0).getImage(0).getSizeY(), 0 );
-		backgroundThread.submit(() -> {
-			selectionInProgress = true;
-			final Interval result = bdvView.selectRegion(initialInterval, rangeInterval);
-			selectionInProgress = false;
-			if (result != null) {
-				interval = result;
-				bdvView.repaintOverlays();
-			}
-		});
-		backgroundThread.shutdown();
+	@Override
+	public void selectRegion() {
+		regionSelector.start(bdvView, (selected, wholeImage) -> interval = selected);
 	}
 	
 	protected void createDNAmoleculeRecords() {

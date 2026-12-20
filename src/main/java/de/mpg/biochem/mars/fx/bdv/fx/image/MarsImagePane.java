@@ -37,7 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -605,15 +605,12 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	}
 
 	@Override
-	public Interval selectRegion(final Interval initial, final Interval range) {
+	public CompletableFuture<Interval> selectRegion(final Interval initial,
+		final Interval range)
+	{
 		final MarsViewerFX current = viewer;
-		if (current == null) return null;
-		try {
-			return current.selectRegion(initial, range).get();
-		}
-		catch (InterruptedException | ExecutionException e) {
-			return null;
-		}
+		return current == null ? CompletableFuture.completedFuture(null) : current
+			.selectRegion(initial, range);
 	}
 
 	// ---------------------------------------------------------------------

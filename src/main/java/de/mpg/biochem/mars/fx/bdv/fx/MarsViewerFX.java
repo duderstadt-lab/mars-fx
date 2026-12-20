@@ -1033,15 +1033,17 @@ public class MarsViewerFX extends BorderPane {
 	 * from any thread.
 	 *
 	 * @param initial the region to start with, in global coordinates.
-	 * @param range the selection is kept inside this region.
-	 * @return completes with the region, or null if the user cancels.
+	 * @param range the selection is kept inside this region, which is also what
+	 *          the user gets for the whole image.
+	 * @return completes with the region, or null if the user cancels. Complete it
+	 *         with null to remove the box.
 	 */
 	public CompletableFuture<Interval> selectRegion(final Interval initial,
 		final Interval range)
 	{
 		final CompletableFuture<Interval> selection = new CompletableFuture<>();
 		Platform.runLater(() -> {
-			if (disposed) {
+			if (disposed || selection.isDone()) {
 				selection.complete(null);
 				return;
 			}
@@ -1050,10 +1052,12 @@ public class MarsViewerFX extends BorderPane {
 			final RegionBox box = new RegionBox(initial, range,
 				this::repaintOverlays);
 			final Button use = new Button("Use region");
+			final Button whole = new Button("Whole image");
+			whole.setTooltip(new Tooltip("Use the whole image instead of the box"));
 			final Button cancel = new Button("Cancel");
 			final Label hint = new Label("Drag the box or its corners");
 			hint.setStyle("-fx-text-fill: white;");
-			final HBox bar = new HBox(8, hint, use, cancel);
+			final HBox bar = new HBox(8, hint, use, whole, cancel);
 			bar.setAlignment(Pos.CENTER);
 			bar.setPadding(new Insets(6, 10, 6, 10));
 			bar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
@@ -1063,20 +1067,26 @@ public class MarsViewerFX extends BorderPane {
 			StackPane.setMargin(bar, new Insets(10));
 
 			final ViewerMouseTool previousTool = mouseTool;
-			final Consumer<Interval> finish = region -> {
-				cancelRegionSelection = null;
-				viewPane.getChildren().remove(bar);
-				setMouseTool(previousTool);
+			final Runnable cancelThis = () -> selection.complete(null);
+			final Runnable remove = () -> {
+				if (!viewPane.getChildren().remove(bar)) return;
+				if (cancelRegionSelection == cancelThis) cancelRegionSelection = null;
+				// Another tool may have been chosen meanwhile.
+				if (mouseTool == box) setMouseTool(previousTool);
 				removeOverlay(box);
-				selection.complete(region);
 			};
-			cancelRegionSelection = () -> finish.accept(null);
-			use.setOnAction(e -> finish.accept(box.getInterval()));
-			cancel.setOnAction(e -> finish.accept(null));
+			cancelRegionSelection = cancelThis;
+			use.setOnAction(e -> selection.complete(box.getInterval()));
+			whole.setOnAction(e -> selection.complete(range));
+			cancel.setOnAction(e -> cancelThis.run());
 
 			viewPane.getChildren().add(bar);
 			addOverlay(box);
 			setMouseTool(box);
+			selection.whenComplete((region, error) -> {
+				if (Platform.isFxApplicationThread()) remove.run();
+				else Platform.runLater(remove);
+			});
 		});
 		return selection;
 	}

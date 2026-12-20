@@ -29,6 +29,7 @@
 package de.mpg.biochem.mars.fx.bdv;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import net.imglib2.Interval;
 
@@ -68,12 +69,14 @@ public interface MarsBdvView {
 	void repaintOverlays();
 
 	/**
-	 * Lets the user select a region and waits until they are done, so this must
-	 * not be called from the Swing or JavaFX thread.
+	 * Lets the user select a region with a box over the image. Returns at once
+	 * and may be called from any thread.
 	 *
 	 * @param initial the region to start with, in global coordinates.
-	 * @param range the selection is kept inside this region.
-	 * @return the region, or null if the user canceled.
+	 * @param range the selection is kept inside this region, which is also what
+	 *          the user gets for the whole image.
+	 * @return completes with the region, or null if the user cancels. Complete it
+	 *         with null to remove the box.
 	 */
-	Interval selectRegion(Interval initial, Interval range);
+	CompletableFuture<Interval> selectRegion(Interval initial, Interval range);
 }
