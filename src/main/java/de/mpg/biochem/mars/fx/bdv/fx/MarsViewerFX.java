@@ -207,6 +207,7 @@ public class MarsViewerFX extends BorderPane {
 	// The left button was pressed while there was no mouse tool.
 	private boolean pressedOnImage = false;
 	private Runnable cancelRegionSelection;
+	private boolean commandOverlaysVisible = true;
 
 	// Render-pixel size of the canvas, read by the painter thread.
 	private volatile int canvasWidth;
@@ -987,6 +988,15 @@ public class MarsViewerFX extends BorderPane {
 		});
 	}
 
+	/**
+	 * Hides the overlays of commands, which read the sources, while those are not
+	 * loaded.
+	 */
+	public void setCommandOverlaysVisible(final boolean visible) {
+		commandOverlaysVisible = visible;
+		updateCommandOverlays();
+	}
+
 	/** Draws the overlays again over the image on screen. */
 	public void repaintOverlays() {
 		final GraphicsContext gc = overlayCanvas.getGraphicsContext2D();
@@ -997,6 +1007,7 @@ public class MarsViewerFX extends BorderPane {
 
 		final ViewerOverlay.ViewPosition view = overlayPosition();
 		for (ViewerOverlay overlay : new ArrayList<>(overlays)) {
+			if (!commandOverlaysVisible && overlay instanceof Java2DOverlay) continue;
 			gc.save();
 			try {
 				overlay.draw(gc, view);

@@ -30,6 +30,7 @@ package de.mpg.biochem.mars.fx.bdv.commands;
 
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
+import de.mpg.biochem.mars.fx.dialogs.ImageCommand;
 import de.mpg.biochem.mars.image.MarsImageUtils;
 import de.mpg.biochem.mars.image.Peak;
 import de.mpg.biochem.mars.image.PeakShape;
@@ -109,7 +110,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 @Plugin(type = Command.class, label = "Bdv Object Integrator")
 public class MarsObjectIntegrationBdvCommand extends DynamicCommand implements Command,
-Initializable, Previewable
+Initializable, Previewable, ImageCommand
 {
 
 	/**
@@ -141,6 +142,10 @@ Initializable, Previewable
 	 * INPUT SETTINGS
 	 */
 	
+	@Parameter(visibility = ItemVisibility.MESSAGE, style = "groupLabel",
+		persist = false)
+	private String inputGroup = "Input";
+
 	@Parameter(label = "Source", choices = { "a", "b", "c" },
 		style = "group:Input", persist = false)
 	private String source = "";
@@ -154,19 +159,20 @@ Initializable, Previewable
 	@Parameter(label = "Threads", required = false, min = "1", max = "120")
 	private int nThreads = Math.max(1, Runtime.getRuntime().availableProcessors() - 2);
 
-	@Parameter(visibility = ItemVisibility.MESSAGE, persist = false)
-	private String imgIntegrationMessage = "Image Integration Boundaries (in pixels)";
+	@Parameter(visibility = ItemVisibility.MESSAGE, style = "groupLabel",
+		persist = false)
+	private String boundariesGroup = "Boundaries (pixels)";
 
-	@Parameter(label = " X0")
+	@Parameter(label = "X0")
 	private int X0 = 0;
 
-	@Parameter(label = " Y0")
+	@Parameter(label = "Y0")
 	private int Y0 = 0;
 
-	@Parameter(label = " width")
+	@Parameter(label = "Width")
 	private int width = 1024;
 
-	@Parameter(label = " height")
+	@Parameter(label = "Height")
 	private int height = 1024;
 
 	private AtomicInteger progressInteger = new AtomicInteger(0);
@@ -217,6 +223,12 @@ Initializable, Previewable
 		return (byName == null) ? null : byName.get(sourceName);
 	}
 	
+	@Override
+	public void recordChanged() {
+		SourceChoices.update(this, bdvView);
+		objectUID = bdvView.getSelectedMolecule().getUID();
+	}
+
 	@Override
 	public void run() {
 		archive.getWindow().lock();

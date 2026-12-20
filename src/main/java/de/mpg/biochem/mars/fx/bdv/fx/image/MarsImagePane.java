@@ -77,7 +77,7 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
 import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
 import de.mpg.biochem.mars.molecule.SingleMoleculeArchive;
 import de.mpg.biochem.mars.object.ObjectArchive;
-import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
+import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
 import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
@@ -161,6 +161,9 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		this.context = context;
 		this.moleculeView = moleculeView;
 		sourceSettings.addListener(this::sourceSettingsChanged);
+		loaded.addListener((ob, o, n) -> {
+			if (viewer != null) viewer.setCommandOverlaysVisible(n);
+		});
 	}
 
 	/**
@@ -298,7 +301,10 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 				else loading = showRecord(metadata);
 			}
 			// Otherwise centered once loaded.
-			if (!loading && !sameMolecule) centerOnMolecule();
+			if (!loading && !sameMolecule) {
+				centerOnMolecule();
+				if (loaded.get()) CommandPanel.recordChanged(this);
+			}
 		}
 		sections.forEach(ImageSection::recordChanged);
 	}
@@ -440,7 +446,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 					if (nextView != null && nextViewUID.equals(getShownUID())) viewer.showView(nextView);
 					else centerOnMolecule();
 					nextView = null;
-					CommandDialog.recordChanged(this);
+					CommandPanel.recordChanged(this);
 				});
 			}
 			// Anything not caught here would vanish in the executor and leave
@@ -490,6 +496,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		viewer.setTitle(moleculeView ? "Molecule View" : "Image View");
 		viewer.setRendering(rendering);
 		viewer.setClickFinder(this::findClick);
+		viewer.setCommandOverlaysVisible(false);
 		setCenter(viewerPane);
 
 		viewer.getConverterSetups().listeners().add(

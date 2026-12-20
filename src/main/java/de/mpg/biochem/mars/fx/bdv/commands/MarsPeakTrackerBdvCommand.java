@@ -131,7 +131,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	private String source = "";
 
 	@Parameter(label = "Region", choices = { WHOLE_IMAGE, SELECTED_REGION },
-		style = ChoiceWidget.RADIO_BUTTON_HORIZONTAL_STYLE + ", group:Input")
+		style = ChoiceWidget.RADIO_BUTTON_VERTICAL_STYLE + ", group:Input")
 	private String region = WHOLE_IMAGE;
 
 	@Parameter(label = "Select region", style = "group:Input, align:center",
@@ -212,11 +212,8 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	@Parameter(visibility = ItemVisibility.MESSAGE, style = "groupLabel")
 	private String outputGroup = "Output";
 
-	@Parameter(visibility = ItemVisibility.MESSAGE, style = "group:Output")
-	private final String excludeTitle =
-		"List of time points to exclude (T0, T1-T2, ...)";
-
-	@Parameter(label = "Exclude", style = "group:Output", required = false)
+	@Parameter(label = "Exclude T", style = "group:Output", required = false,
+		description = "T0, T1-T2, ...")
 	private String excludeTimePointList = "";
 
 	@Parameter(label = "Verbose", style = "group:Output",
@@ -608,9 +605,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 
 	@Override
 	public void recordChanged() {
-		final List<String> names = bdvView.getSourceNames();
-		getInfo().getMutableInput("source", String.class).setChoices(names);
-		if (!names.contains(source)) source = names.get(0);
+		SourceChoices.update(this, bdvView);
 		regionSelector.cancel();
 		interval = RegionSelector.getDefaultRegion(bdvView);
 		// It may have failed while the record was loading.

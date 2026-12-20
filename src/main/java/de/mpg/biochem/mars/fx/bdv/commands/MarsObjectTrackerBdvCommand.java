@@ -202,11 +202,8 @@ Initializable, Previewable, RegionCommand
 	@Parameter(visibility = ItemVisibility.MESSAGE, style = "groupLabel")
 	private String outputGroup = "Output";
 	
-	@Parameter(visibility = ItemVisibility.MESSAGE, style = "group:Output")
-	private final String excludeTitle =
-		"List of time points to exclude (T0, T1-T2, ...)";
-	
-	@Parameter(label = "Exclude", style = "group:Output", required = false)
+	@Parameter(label = "Exclude T", style = "group:Output", required = false,
+		description = "T0, T1-T2, ...")
 	private String excludeTimePointList = "";
 
 	//@Parameter(label = "Verbose", style = "group:Output")
@@ -554,6 +551,15 @@ Initializable, Previewable, RegionCommand
 	/** Called when the {@link #preview} parameter value changes. */
 	protected void previewChanged() {
 		if (!preview) cancel();
+	}
+
+	@Override
+	public void recordChanged() {
+		SourceChoices.update(this, bdvView);
+		regionSelector.cancel();
+		interval = RegionSelector.getDefaultRegion(bdvView);
+		bdvView.repaintOverlays();
+		selectRegion();
 	}
 
 	@Override

@@ -321,6 +321,17 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	}
 	
 	@Override
+	public void recordChanged() {
+		SourceChoices.update(this, bdvView);
+		regionSelector.cancel();
+		interval = RegionSelector.getDefaultRegion(bdvView);
+		// They belong to the record shown before.
+		segments = null;
+		bdvView.repaintOverlays();
+		selectRegion();
+	}
+
+	@Override
 	public void selectRegion() {
 		regionSelector.start(bdvView, (selected, wholeImage) -> interval = selected);
 	}

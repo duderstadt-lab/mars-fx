@@ -34,7 +34,7 @@ import java.util.function.BiConsumer;
 import org.scijava.module.Module;
 
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
-import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
+import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
 import net.imglib2.FinalRealInterval;
 import net.imglib2.Interval;
 import net.imglib2.realtransform.AffineTransform3D;
@@ -44,7 +44,7 @@ import bdv.viewer.Source;
 
 /**
  * Lets the user select the region a command works on with a box over the image.
- * The buttons and the preview in the window of the command are off meanwhile,
+ * The buttons and the preview in the panel of the command are off meanwhile,
  * so it never runs on another region than the one shown.
  */
 public final class RegionSelector {
@@ -74,7 +74,7 @@ public final class RegionSelector {
 	{
 		if (selection != null && !selection.isDone()) return;
 		final Interval image = getWholeImage(view);
-		CommandDialog.setSelecting(command, true);
+		CommandPanel.setSelecting(command, true);
 		final CompletableFuture<Interval> current = view.selectRegion(
 			getDefaultRegion(view), image, offerWhole);
 		selection = current;
@@ -82,7 +82,7 @@ public final class RegionSelector {
 			try {
 				if (region == null) return;
 				selected.accept(region, Intervals.equals(region, image));
-				CommandDialog.refresh(command);
+				CommandPanel.refresh(command);
 				view.repaintOverlays();
 			}
 			finally {
@@ -95,7 +95,7 @@ public final class RegionSelector {
 		final CompletableFuture<Interval> finished)
 	{
 		// Unless another selection was started meanwhile.
-		if (selection == finished) CommandDialog.setSelecting(command, false);
+		if (selection == finished) CommandPanel.setSelecting(command, false);
 	}
 
 	/** Removes the box, if it is shown. */

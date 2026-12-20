@@ -28,7 +28,6 @@
  */
 package de.mpg.biochem.mars.fx.dialogs;
 
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,7 +53,6 @@ import org.scijava.widget.NumberWidget;
 import org.kordamp.ikonli.material.Material;
 
 import de.mpg.biochem.mars.fx.util.ActionUtils;
-import de.mpg.biochem.mars.fx.util.MarsThemeManager;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.BooleanBinding;
@@ -62,10 +60,9 @@ import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
-import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
-import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
@@ -75,47 +72,42 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Slider;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
-import javafx.scene.control.Tab;
-import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
-import javafx.scene.image.Image;
-import javafx.scene.image.ImageView;
-import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
-import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.stage.Screen;
-import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.util.StringConverter;
 
 /**
- * Shows the inputs of a command in a JavaFX window, or in a panel of a
- * {@link CommandHost}, in place of the Swing dialog that SciJava makes. The {@code group:} and {@code groupLabel} styles
- * make tabs, as in the Mars Swing dialogs.
+ * Shows the inputs of a command in a panel of a {@link CommandHost}, in place of
+ * the Swing dialog that SciJava makes. The {@code groupLabel} and {@code group:}
+ * styles, which make tabs in the Mars Swing dialogs, make outlined groups next to
+ * each other.
  *
  * <p>An {@link Interactive} command stays open and works through the callbacks
  * of its buttons. Its preview is updated with every change and removed with
  * {@link Module#cancel()} when it is closed. Any other command runs once
  * when the user confirms. Nothing of the command runs on the JavaFX thread.
  */
-public final class CommandDialog {
+public final class CommandPanel {
 
-	private static final double PANEL_WIDTH = 450;
+	// Rows in a group before another column is started.
+	private static final int MAX_ROWS = 4;
+	private static final double CONTROL_WIDTH = 80, TEXT_WIDTH = 110;
 
 	// Only used on the JavaFX thread.
-	private static final List<CommandDialog> OPEN = new ArrayList<>();
+	private static final List<CommandPanel> OPEN = new ArrayList<>();
 
 	private final Object view;
 	private final DynamicCommand command;
 	private final Window owner;
-	// One of them is null.
-	private final Stage stage;
 	private final CommandHost host;
 	private final ExecutorService worker;
 
@@ -131,41 +123,31 @@ public final class CommandDialog {
 	// When the buttons and the preview can not be used.
 	private final BooleanBinding unavailable;
 
-	private final VBox content = new VBox(10);
-	private final Map<String, GridPane> tabs = new LinkedHashMap<>();
-	private TabPane tabPane;
-	private GridPane mainGrid;
-	private final HBox bottomBar = new HBox(8);
+	private final VBox content = new VBox(4);
+	private final HBox bar = new HBox(8);
 	private final Button collapse = new Button();
+	private final FlowPane groups = new FlowPane(6, 10);
+	private final ScrollPane settings = new SettingsPane(groups);
+	// The label (or null) and the control of each row.
+	private final Map<String, List<Node[]>> rows = new LinkedHashMap<>();
+	private String lastGroup = "Settings";
 
 	/**
-	 * Opens the window of a command, or brings it to the front if it is already
+	 * Opens the panel of a command, or shows its settings again if it is already
 	 * open for the same view. Returns at once.
 	 *
-	 * @param owner the window stays above this one and closes with it. Null for
-	 *          a window on its own.
+	 * @param owner owner of the windows with error messages.
+	 * @param host shows the panel.
+	 * @param title title of the panel.
 	 * @param view what the command works on.
 	 * @param context the context for the command.
 	 * @param supplier makes the command.
 	 * @param configure called before the command is initialized.
 	 */
 	public static <C extends DynamicCommand> void open(final Window owner,
-		final Object view, final Context context, final Supplier<C> supplier,
+		final CommandHost host, final String title, final Object view,
+		final Context context, final Supplier<C> supplier,
 		final Consumer<C> configure)
-	{
-		open(owner, null, view, context, supplier, configure);
-	}
-
-	/**
-	 * Same as {@link #open(Window, Object, Context, Supplier, Consumer)}, in a
-	 * panel.
-	 *
-	 * @param owner owner of the windows with error messages.
-	 * @param host shows the panel. Null for a window.
-	 */
-	public static <C extends DynamicCommand> void open(final Window owner,
-		final CommandHost host, final Object view, final Context context,
-		final Supplier<C> supplier, final Consumer<C> configure)
 	{
 		final Thread thread = new Thread(() -> {
 			final C command = supplier.get();
@@ -181,14 +163,14 @@ public final class CommandDialog {
 				return;
 			}
 			Platform.runLater(() -> {
-				for (CommandDialog dialog : OPEN)
-					if (dialog.view == view && dialog.command.getClass() == command
+				for (CommandPanel panel : OPEN)
+					if (panel.view == view && panel.command.getClass() == command
 						.getClass())
 					{
-						dialog.toFront();
+						panel.setCollapsed(false);
 						return;
 					}
-				new CommandDialog(owner, host, view, command).show();
+				new CommandPanel(owner, host, title, view, command).show();
 			});
 		}, "Mars command setup");
 		thread.setDaemon(true);
@@ -196,140 +178,111 @@ public final class CommandDialog {
 	}
 
 	/**
-	 * Shows the current values of a command in its window, if it has one. For
+	 * Shows the current values of a command in its panel, if it has one. For
 	 * commands that change their own inputs. May be called from any thread.
 	 */
 	public static void refresh(final Module command) {
 		Platform.runLater(() -> {
-			for (CommandDialog dialog : OPEN)
-				if (dialog.command == command) dialog.update();
+			for (CommandPanel panel : OPEN)
+				if (panel.command == command) panel.update();
 		});
 	}
 
 	/**
-	 * Turns the buttons and the preview in the window of a command off while the
+	 * Turns the buttons and the preview in the panel of a command off while the
 	 * user selects a region for it. May be called from any thread.
 	 */
 	public static void setSelecting(final Module command,
 		final boolean selecting)
 	{
 		Platform.runLater(() -> {
-			for (CommandDialog dialog : OPEN)
-				if (dialog.command == command) dialog.selecting.set(selecting);
+			for (CommandPanel panel : OPEN)
+				if (panel.command == command) panel.selecting.set(selecting);
 		});
 	}
 
 	/**
-	 * Tells the commands with a panel for this view that it shows another record.
-	 * Must be called on the JavaFX thread.
+	 * Tells the commands with a panel for this view that it shows another record
+	 * or that another molecule is selected. Must be called on the JavaFX thread.
 	 */
 	public static void recordChanged(final Object view) {
-		for (CommandDialog dialog : OPEN)
-			if (dialog.view == view && dialog.host != null &&
-				dialog.command instanceof RegionCommand) dialog.worker.submit(
-					() -> dialog.runSafely(() -> {
-						if (dialog.closed) return;
-						((RegionCommand) dialog.command).recordChanged();
-						Platform.runLater(dialog::update);
-					}));
+		for (CommandPanel panel : OPEN)
+			if (panel.view == view && panel.command instanceof ImageCommand)
+				panel.worker.submit(() -> panel.runSafely(() -> {
+					if (panel.closed) return;
+					((ImageCommand) panel.command).recordChanged();
+					Platform.runLater(panel::update);
+				}));
 	}
 
-	private CommandDialog(final Window owner, final CommandHost host,
-		final Object view, final DynamicCommand command)
+	private CommandPanel(final Window owner, final CommandHost host,
+		final String title, final Object view, final DynamicCommand command)
 	{
 		this.owner = owner;
 		this.host = host;
 		this.view = view;
 		this.command = command;
-		final String title = command.getInfo().getTitle();
 		worker = Executors.newSingleThreadExecutor(r -> {
 			final Thread thread = new Thread(r, title);
 			thread.setDaemon(true);
 			return thread;
 		});
+		unavailable = busy.or(selecting).or(Bindings.not(host.readyProperty()));
 
-		unavailable = host == null ? busy.or(selecting) : busy.or(selecting).or(
-			Bindings.not(host.readyProperty()));
+		final Label name = new Label(title);
+		name.setStyle("-fx-font-weight: bold;");
+		collapse.setGraphic(ActionUtils.icon(Material.EXPAND_MORE, "1.1em"));
+		collapse.setTooltip(new Tooltip("Hide or show the settings"));
+		collapse.setOnAction(e -> setCollapsed(settings.isVisible()));
+		final Region space = new Region();
+		HBox.setHgrow(space, Priority.ALWAYS);
+		bar.setAlignment(Pos.CENTER_LEFT);
+		bar.getChildren().addAll(name, collapse, space);
 
-		bottomBar.setAlignment(Pos.CENTER_LEFT);
-		if (host != null) addPanelTitle(title);
 		final List<Node> actions = new ArrayList<>();
 		for (ModuleItem<?> item : command.getInfo().inputs())
 			addItem(item, actions);
 		addButtons(actions);
+		rows.forEach((group, nodes) -> groups.getChildren().add(new GroupBox(group,
+			createGrid(nodes))));
 		update();
 
-		if (host != null) {
-			stage = null;
-			content.setSpacing(4);
-			content.setPadding(new Insets(4, 8, 4, 8));
-			content.getChildren().add(0, bottomBar);
-			if (tabPane != null) {
-				VBox.setVgrow(tabPane, Priority.ALWAYS);
-				tabPane.disableProperty().bind(Bindings.not(host.readyProperty()));
-			}
-			return;
+		settings.disableProperty().bind(Bindings.not(host.readyProperty()));
+		VBox.setVgrow(settings, Priority.ALWAYS);
+		content.setPadding(new Insets(4, 8, 4, 8));
+		content.getChildren().addAll(bar, settings);
+	}
+
+	/** Scrolls if there is not enough room for all rows of groups. */
+	private static class SettingsPane extends ScrollPane {
+
+		private final FlowPane groups;
+
+		SettingsPane(final FlowPane groups) {
+			super(groups);
+			this.groups = groups;
+			groups.setPadding(new Insets(2));
+			setFitToWidth(true);
+			setMinHeight(0);
+			setStyle("-fx-background-color: transparent; -fx-padding: 0;");
 		}
 
-		content.setPadding(new Insets(10));
-		content.getChildren().add(bottomBar);
-		if (tabPane != null) VBox.setVgrow(tabPane, Priority.ALWAYS);
-
-		final Scene scene = new Scene(content);
-		MarsThemeManager.applyTheme(scene);
-		stage = new Stage();
-		if (owner != null) stage.initOwner(owner);
-		stage.setTitle(title);
-		stage.setScene(scene);
-		// Also when the owner is closed.
-		stage.setOnHidden(e -> closed());
-	}
-
-	private void toFront() {
-		if (stage != null) {
-			stage.setIconified(false);
-			stage.toFront();
-			stage.requestFocus();
+		@Override
+		public Orientation getContentBias() {
+			return Orientation.HORIZONTAL;
 		}
-		else setCollapsed(false);
-	}
 
-	private void close() {
-		if (stage != null) stage.close();
-		else host.closePanel(content);
-	}
-
-	private Window getWindow() {
-		return stage != null && !closed ? stage : owner;
+		@Override
+		protected double computePrefHeight(final double width) {
+			return groups.prefHeight(width < 0 ? getWidth() : width) + 2;
+		}
 	}
 
 	private void show() {
 		OPEN.add(this);
-		if (stage == null) {
-			host.showPanel(content, this::closed);
-			if (closed) return;
-		}
-		else {
-			stage.show();
-			stage.setMinWidth(stage.getWidth());
-			stage.setMinHeight(stage.getHeight());
-		}
-		if (command instanceof RegionCommand) {
-			if (stage != null) moveAside();
-			worker.submit(() -> runSafely(() -> ((RegionCommand) command)
-				.selectRegion()));
-		}
-	}
-
-	/** Moves the window to the right of its owner, where it hides less of it. */
-	private void moveAside() {
-		if (owner == null) return;
-		final List<Screen> screens = Screen.getScreensForRectangle(owner.getX() +
-			owner.getWidth() / 2, owner.getY() + owner.getHeight() / 2, 1, 1);
-		final Rectangle2D screen = (screens.isEmpty() ? Screen.getPrimary()
-			: screens.get(0)).getVisualBounds();
-		stage.setX(Math.max(screen.getMinX(), Math.min(owner.getX() + owner
-			.getWidth(), screen.getMaxX() - stage.getWidth())));
+		host.showPanel(content, this::closed);
+		if (!closed && command instanceof RegionCommand) worker.submit(
+			() -> runSafely(() -> ((RegionCommand) command).selectRegion()));
 	}
 
 	private void closed() {
@@ -345,27 +298,11 @@ public final class CommandDialog {
 		return command instanceof Interactive;
 	}
 
-	private static Region createSpace() {
-		final Region space = new Region();
-		HBox.setHgrow(space, Priority.ALWAYS);
-		return space;
-	}
-
-	private void addPanelTitle(final String title) {
-		final Label label = new Label(title);
-		label.setStyle("-fx-font-weight: bold;");
-		collapse.setGraphic(ActionUtils.icon(Material.EXPAND_MORE, "1.1em"));
-		collapse.setTooltip(new Tooltip("Hide or show the settings"));
-		collapse.setOnAction(e -> setCollapsed(tabPane != null && tabPane
-			.isVisible()));
-		bottomBar.getChildren().addAll(label, collapse, createSpace());
-	}
-
-	/** Leaves only the bar with the buttons of a panel. */
+	/** Leaves only the bar with the buttons. */
 	private void setCollapsed(final boolean collapsed) {
-		if (tabPane == null || tabPane.isVisible() != collapsed) return;
-		tabPane.setVisible(!collapsed);
-		tabPane.setManaged(!collapsed);
+		if (settings.isVisible() != collapsed) return;
+		settings.setVisible(!collapsed);
+		settings.setManaged(!collapsed);
 		content.setMaxHeight(collapsed ? Region.USE_PREF_SIZE
 			: Region.USE_COMPUTED_SIZE);
 		collapse.setGraphic(ActionUtils.icon(collapsed ? Material.EXPAND_LESS
@@ -374,22 +311,19 @@ public final class CommandDialog {
 	}
 
 	private void addButtons(final List<Node> actions) {
-		if (host == null) bottomBar.getChildren().add(createSpace());
-
 		final Button close = new Button(isInteractive() ? "Close" : "Cancel");
-		close.setCancelButton(host == null);
-		close.setOnAction(e -> close());
+		close.setOnAction(e -> host.closePanel(content));
 		if (!isInteractive()) {
 			final Button run = new Button("OK");
-			run.setDefaultButton(true);
+			run.disableProperty().bind(unavailable);
 			run.setOnAction(e -> {
 				worker.submit(() -> runSafely(command::run));
-				close();
+				host.closePanel(content);
 			});
 			actions.add(run);
 		}
-		bottomBar.getChildren().addAll(actions);
-		bottomBar.getChildren().add(close);
+		bar.getChildren().addAll(actions);
+		bar.getChildren().add(close);
 	}
 
 	// ---------------------------------------------------------------------
@@ -406,7 +340,7 @@ public final class CommandDialog {
 		}
 		catch (Throwable e) {
 			command.context().service(LogService.class).error(e);
-			Platform.runLater(() -> showError(getWindow(), e));
+			Platform.runLater(() -> showError(owner, e));
 		}
 	}
 
@@ -466,15 +400,9 @@ public final class CommandDialog {
 
 		if (item.getVisibility() == ItemVisibility.MESSAGE) {
 			final String text = String.valueOf(item.getValue(command));
-			if (style.contains("groupLabel")) {
-				getTab(text);
-				return;
-			}
-			final boolean image = style.startsWith("image");
-			// Too high for a panel.
-			if (image && host != null) return;
-			final Node node = image ? image(text) : message(item);
-			if (node != null) addRow(style, null, node);
+			if (style.contains("groupLabel")) lastGroup = text;
+			// Images are too high for a panel.
+			else if (!style.startsWith("image")) addRow(style, null, message(item));
 			return;
 		}
 
@@ -483,8 +411,7 @@ public final class CommandDialog {
 			button.disableProperty().bind(unavailable);
 			button.setOnAction(e -> press(item));
 			addTooltip(item, button);
-			if (tabPane != null && !getGroup(style).isEmpty()) addRow(style, null,
-				button);
+			if (style.contains("group:")) addRow(style, null, button);
 			else actions.add(button);
 			return;
 		}
@@ -498,14 +425,14 @@ public final class CommandDialog {
 		else return; // Services and the like.
 		addTooltip(item, control);
 
-		// Only the preview has this visibility. It belongs to all tabs.
+		// Only the preview has this visibility. It belongs to all groups.
 		if (item.getVisibility() == ItemVisibility.INVISIBLE &&
 			control instanceof CheckBox)
 		{
 			((CheckBox) control).setText(getLabel(item));
-			control.disableProperty().bind(host == null ? selecting : selecting.or(
-				Bindings.not(host.readyProperty())));
-			bottomBar.getChildren().add(control);
+			control.disableProperty().bind(selecting.or(Bindings.not(host
+				.readyProperty())));
+			bar.getChildren().add(control);
 		}
 		else addRow(style, getLabel(item), control);
 	}
@@ -525,80 +452,53 @@ public final class CommandDialog {
 			new Tooltip(description));
 	}
 
-	private static String getGroup(final String style) {
+	private String getGroup(final String style) {
 		for (String part : style.split(","))
 			if (part.trim().startsWith("group:")) return part.trim().substring(
 				"group:".length()).trim();
-		return "";
+		return lastGroup;
 	}
 
-	private GridPane getTab(final String name) {
-		if (tabPane == null) {
-			tabPane = new TabPane();
-			tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
-			content.getChildren().add(tabPane);
-		}
-		return tabs.computeIfAbsent(name, k -> {
-			final GridPane grid = createGrid();
-			grid.setPadding(new Insets(12));
-			tabPane.getTabs().add(new Tab(name, host == null ? grid : scroll(grid)));
-			return grid;
-		});
-	}
-
-	/** Keeps the settings as narrow as in a window, in the center of a panel. */
-	private static ScrollPane scroll(final GridPane grid) {
-		grid.setMaxWidth(PANEL_WIDTH);
-		final ScrollPane scrollPane = new ScrollPane(new StackPane(grid));
-		scrollPane.setFitToWidth(true);
-		scrollPane.setStyle(
-			"-fx-background-color: transparent; -fx-background: transparent;");
-		return scrollPane;
-	}
-
-	private static GridPane createGrid() {
+	/** Fills a column with up to {@link #MAX_ROWS} rows, then the next one. */
+	private static GridPane createGrid(final List<Node[]> rows) {
 		final GridPane grid = new GridPane();
-		grid.setHgap(10);
-		grid.setVgap(8);
-		final ColumnConstraints labels = new ColumnConstraints();
-		labels.setMinWidth(Region.USE_PREF_SIZE);
-		labels.setHalignment(HPos.RIGHT);
-		final ColumnConstraints controls = new ColumnConstraints();
-		controls.setHgrow(Priority.ALWAYS);
-		controls.setMinWidth(200);
-		grid.getColumnConstraints().addAll(labels, controls);
+		grid.setHgap(8);
+		grid.setVgap(11);
+		for (int i = 0; i < rows.size(); i++) {
+			final Node label = rows.get(i)[0], control = rows.get(i)[1];
+			final int column = 2 * (i / MAX_ROWS), row = i % MAX_ROWS;
+			final Insets margin = new Insets(0, 0, 0, column == 0 ? 0 : 18);
+			if (label == null) {
+				grid.add(control, column, row, 2, 1);
+				GridPane.setMargin(control, margin);
+			}
+			else {
+				grid.add(label, column, row);
+				GridPane.setMargin(label, margin);
+				GridPane.setHalignment(label, HPos.RIGHT);
+				grid.add(control, column + 1, row);
+			}
+		}
 		return grid;
 	}
 
 	private void addRow(final String style, final String label,
 		final Node control)
 	{
-		final String group = getGroup(style);
-		final GridPane grid;
-		if (tabPane != null && !group.isEmpty()) grid = getTab(group);
-		else {
-			if (mainGrid == null) {
-				mainGrid = createGrid();
-				content.getChildren().add(mainGrid);
-			}
-			grid = mainGrid;
-		}
-		final int row = grid.getRowCount();
-		if (label == null) {
-			grid.add(control, 0, row, 2, 1);
-			GridPane.setHalignment(control, HPos.CENTER);
-		}
-		else {
-			final Label name = new Label(label);
+		final Label name = label == null ? null : new Label(label);
+		if (name != null) {
 			name.setLabelFor(control);
-			grid.add(name, 0, row);
-			grid.add(control, 1, row);
+			name.setMinWidth(Region.USE_PREF_SIZE);
 		}
+		rows.computeIfAbsent(getGroup(style), k -> new ArrayList<>()).add(
+			new Node[] { name, control });
 	}
 
 	private Node message(final ModuleItem<?> item) {
 		final Label label = new Label();
 		label.setWrapText(true);
+		label.setPrefWidth(200);
+		label.setMinHeight(Region.USE_PREF_SIZE);
 		updaters.add(() -> {
 			final Object value = item.getValue(command);
 			final String text = value == null ? "" : value.toString();
@@ -607,19 +507,6 @@ public final class CommandDialog {
 			label.setManaged(!text.isEmpty());
 		});
 		return label;
-	}
-
-	private static Node image(final String name) {
-		// In mars-core, at twice the size it is shown.
-		final URL url = Module.class.getClassLoader().getResource("2x/" + name);
-		final URL resource = url != null ? url : CommandDialog.class.getResource(
-			"/2x/" + name);
-		if (resource == null) return null;
-		final Image image = new Image(resource.toExternalForm());
-		final ImageView view = new ImageView(image);
-		view.setPreserveRatio(true);
-		view.setFitWidth(image.getWidth() / 2);
-		return view;
 	}
 
 	private CheckBox checkBox(final ModuleItem<?> item) {
@@ -632,6 +519,8 @@ public final class CommandDialog {
 
 	private TextField text(final ModuleItem<?> item) {
 		final TextField field = new TextField();
+		field.setPrefWidth(TEXT_WIDTH);
+		field.setPromptText(item.getDescription());
 		field.textProperty().addListener((ob, o, n) -> set(item, n));
 		updaters.add(() -> {
 			final Object value = item.getValue(command);
@@ -653,7 +542,8 @@ public final class CommandDialog {
 			.startsWith(ChoiceWidget.RADIO_BUTTON_VERTICAL_STYLE))
 		{
 			final ToggleGroup group = new ToggleGroup();
-			final HBox box = new HBox(12);
+			final Pane box = style.startsWith(
+				ChoiceWidget.RADIO_BUTTON_VERTICAL_STYLE) ? new VBox(6) : new HBox(12);
 			for (String choice : choices) {
 				final RadioButton button = new RadioButton(choice);
 				button.setToggleGroup(group);
@@ -670,7 +560,7 @@ public final class CommandDialog {
 
 		final ComboBox<String> comboBox = new ComboBox<>();
 		comboBox.getItems().addAll(choices);
-		comboBox.setMaxWidth(Double.MAX_VALUE);
+		comboBox.setPrefWidth(TEXT_WIDTH);
 		comboBox.valueProperty().addListener((ob, o, n) -> set(item, n));
 		updaters.add(() -> {
 			// The command may have changed the choices.
@@ -723,7 +613,8 @@ public final class CommandDialog {
 		});
 		final Spinner<Double> spinner = new Spinner<>(factory);
 		spinner.setEditable(true);
-		spinner.setMaxWidth(Double.MAX_VALUE);
+		spinner.setPrefWidth(CONTROL_WIDTH);
+		spinner.setMinWidth(CONTROL_WIDTH);
 		// Typed text counts as soon as it is a number, not only after Enter.
 		spinner.getEditor().textProperty().addListener((ob, o, n) -> {
 			if (updating) return;
@@ -760,9 +651,7 @@ public final class CommandDialog {
 			if (!slider.isValueChanging()) slider.setValue(toDouble(item.getValue(
 				command), min));
 		});
-		spinner.setPrefWidth(90);
-		spinner.setMinWidth(80);
-		HBox.setHgrow(slider, Priority.ALWAYS);
+		slider.setPrefWidth(55);
 		final HBox box = new HBox(6, slider, spinner);
 		box.setAlignment(Pos.CENTER_LEFT);
 		return box;

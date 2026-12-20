@@ -63,9 +63,9 @@ class ToolsSection extends ImageSection {
 
 	private static final String TRACK_PEAKS = "Track Peaks", TRACK_PEAKS_TIP =
 		"Find and track peaks and add them as molecules";
-	private static final String FIND_OBJECTS = "Find Objects...",
+	private static final String FIND_OBJECTS = "Find Objects",
 			FIND_OBJECTS_TIP = "Find and track objects and add them to the archive";
-	private static final String FIND_DNA = "Find DNA...", FIND_DNA_TIP =
+	private static final String FIND_DNA = "Find DNA", FIND_DNA_TIP =
 		"Find DNAs and add them as molecules";
 	private static final String DRAW_DNA = "Draw DNAs", DRAW_DNA_TIP =
 		"Click both ends of each DNA. Switch off to add them as molecules";
@@ -86,13 +86,13 @@ class ToolsSection extends ImageSection {
 		final MarsImagePane.Archive archive = pane.getArchive();
 
 		if (pane.isMoleculeView()) {
-			if (archive.isDna()) add("Add Track...",
+			if (archive.isDna()) add("Add Track",
 				"Track peaks on the selected DNA and add them to its table",
 				MarsDNAPeakTrackerBdvCommand::new, command -> {
 					command.setBdvView(pane);
 					command.setArchive(archive.get());
 				});
-			if (archive.isObject()) add("Integrate Objects...",
+			if (archive.isObject()) add("Integrate Objects",
 				"Measure the intensity inside the outline of the selected object or of all objects",
 				MarsObjectIntegrationBdvCommand::new, command -> {
 					command.setBdvView(pane);
@@ -111,7 +111,7 @@ class ToolsSection extends ImageSection {
 		}
 
 		if (archive.isSingleMolecule()) box.getChildren().add(metadataTool(
-			panelCommandButton(TRACK_PEAKS, TRACK_PEAKS_TIP,
+			commandButton(TRACK_PEAKS, TRACK_PEAKS_TIP,
 				MarsPeakTrackerBdvCommand::new, command -> {
 					command.setBdvView(pane);
 					command.setArchive(archive.get());
