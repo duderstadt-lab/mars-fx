@@ -50,10 +50,16 @@ import bdv.viewer.Source;
 public final class RegionSelector {
 
 	private final Module command;
+	private final boolean offerWhole;
 	private CompletableFuture<Interval> selection;
 
-	public RegionSelector(final Module command) {
+	/**
+	 * @param command the command the region is for.
+	 * @param offerWhole whether the user can also choose the whole image.
+	 */
+	public RegionSelector(final Module command, final boolean offerWhole) {
 		this.command = command;
+		this.offerWhole = offerWhole;
 	}
 
 	/**
@@ -69,8 +75,10 @@ public final class RegionSelector {
 		if (selection != null && !selection.isDone()) return;
 		final Interval image = getWholeImage(view);
 		CommandDialog.setSelecting(command, true);
-		selection = view.selectRegion(getDefaultRegion(view), image);
-		selection.whenCompleteAsync((region, error) -> {
+		final CompletableFuture<Interval> current = view.selectRegion(
+			getDefaultRegion(view), image, offerWhole);
+		selection = current;
+		current.whenCompleteAsync((region, error) -> {
 			try {
 				if (region == null) return;
 				selected.accept(region, Intervals.equals(region, image));
@@ -78,9 +86,16 @@ public final class RegionSelector {
 				view.repaintOverlays();
 			}
 			finally {
-				CommandDialog.setSelecting(command, false);
+				finished(current);
 			}
 		});
+	}
+
+	private synchronized void finished(
+		final CompletableFuture<Interval> finished)
+	{
+		// Unless another selection was started meanwhile.
+		if (selection == finished) CommandDialog.setSelecting(command, false);
 	}
 
 	/** Removes the box, if it is shown. */

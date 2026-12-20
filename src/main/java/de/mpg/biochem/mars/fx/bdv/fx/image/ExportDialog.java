@@ -85,7 +85,7 @@ class ExportDialog extends Dialog<ButtonType> {
 	static void open(final MarsImagePane pane, final Window owner) {
 		final MarsViewerFX viewer = pane.getViewer();
 		final Interval range = getImageRegion(viewer);
-		viewer.selectRegion(getInitialRegion(pane), range).thenAccept(region -> {
+		viewer.selectRegion(getInitialRegion(pane), range, true).thenAccept(region -> {
 			// Another record may be shown by now.
 			if (region == null || viewer != pane.getViewer() || viewer.state()
 				.getSources().isEmpty()) return;

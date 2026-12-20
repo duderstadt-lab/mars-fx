@@ -446,11 +446,14 @@ public class MarsViewerFX extends BorderPane {
 		messageLabel.setVisible(message != null);
 	}
 
-	/** Removes all sources. */
+	/** Removes all sources and ends the selection of a region. */
 	public void clearSources() {
 		state.clearSources();
 		filteredSources.clear();
-		Platform.runLater(this::updateTimeControls);
+		Platform.runLater(() -> {
+			updateTimeControls();
+			if (cancelRegionSelection != null) cancelRegionSelection.run();
+		});
 	}
 
 	/**
@@ -1033,13 +1036,14 @@ public class MarsViewerFX extends BorderPane {
 	 * from any thread.
 	 *
 	 * @param initial the region to start with, in global coordinates.
-	 * @param range the selection is kept inside this region, which is also what
-	 *          the user gets for the whole image.
+	 * @param range the selection is kept inside this region.
+	 * @param offerWhole whether there is a button to select all of it as the
+	 *          whole image.
 	 * @return completes with the region, or null if the user cancels. Complete it
 	 *         with null to remove the box.
 	 */
 	public CompletableFuture<Interval> selectRegion(final Interval initial,
-		final Interval range)
+		final Interval range, final boolean offerWhole)
 	{
 		final CompletableFuture<Interval> selection = new CompletableFuture<>();
 		Platform.runLater(() -> {
@@ -1057,7 +1061,8 @@ public class MarsViewerFX extends BorderPane {
 			final Button cancel = new Button("Cancel");
 			final Label hint = new Label("Drag the box or its corners");
 			hint.setStyle("-fx-text-fill: white;");
-			final HBox bar = new HBox(8, hint, use, whole, cancel);
+			final HBox bar = new HBox(8, hint, use, cancel);
+			if (offerWhole) bar.getChildren().add(2, whole);
 			bar.setAlignment(Pos.CENTER);
 			bar.setPadding(new Insets(6, 10, 6, 10));
 			bar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);

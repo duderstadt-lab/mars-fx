@@ -232,7 +232,8 @@ Initializable, Previewable, RegionCommand
 	private Interval interval;
 	private ObjectPreviewOverlay previewOverlay;
 	private boolean activeOverlay = false;
-	private final RegionSelector regionSelector = new RegionSelector(this);
+	private final RegionSelector regionSelector = new RegionSelector(this,
+		true);
 
 	//This maps from t to list of labels or shapes for the that time point.
 	private ConcurrentMap<Integer, List<Peak>> objectLabels;

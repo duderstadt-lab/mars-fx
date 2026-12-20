@@ -36,4 +36,12 @@ public interface RegionCommand {
 
 	/** Shows the box to select the region with and returns at once. */
 	void selectRegion();
+
+	/**
+	 * Called when the command has a panel and the image of another record is
+	 * shown. The region selected before should not be used for it.
+	 */
+	default void recordChanged() {
+		selectRegion();
+	}
 }

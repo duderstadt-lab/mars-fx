@@ -51,8 +51,13 @@ import org.scijava.util.Types;
 import org.scijava.widget.ChoiceWidget;
 import org.scijava.widget.NumberWidget;
 
+import org.kordamp.ikonli.material.Material;
+
+import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.util.MarsThemeManager;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
+import javafx.beans.binding.BooleanBinding;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.geometry.HPos;
@@ -66,6 +71,7 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.RadioButton;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Slider;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
@@ -81,6 +87,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
@@ -88,23 +95,28 @@ import javafx.stage.Window;
 import javafx.util.StringConverter;
 
 /**
- * Shows the inputs of a command in a JavaFX window, in place of the Swing
- * dialog that SciJava makes. The {@code group:} and {@code groupLabel} styles
+ * Shows the inputs of a command in a JavaFX window, or in a panel of a
+ * {@link CommandHost}, in place of the Swing dialog that SciJava makes. The {@code group:} and {@code groupLabel} styles
  * make tabs, as in the Mars Swing dialogs.
  *
  * <p>An {@link Interactive} command stays open and works through the callbacks
  * of its buttons. Its preview is updated with every change and removed with
- * {@link Module#cancel()} when the window is closed. Any other command runs once
+ * {@link Module#cancel()} when it is closed. Any other command runs once
  * when the user confirms. Nothing of the command runs on the JavaFX thread.
  */
 public final class CommandDialog {
+
+	private static final double PANEL_WIDTH = 450;
 
 	// Only used on the JavaFX thread.
 	private static final List<CommandDialog> OPEN = new ArrayList<>();
 
 	private final Object view;
 	private final DynamicCommand command;
-	private final Stage stage = new Stage();
+	private final Window owner;
+	// One of them is null.
+	private final Stage stage;
+	private final CommandHost host;
 	private final ExecutorService worker;
 
 	// Show the values of the command in the controls.
@@ -116,11 +128,15 @@ public final class CommandDialog {
 
 	private final BooleanProperty selecting = new SimpleBooleanProperty(false);
 
+	// When the buttons and the preview can not be used.
+	private final BooleanBinding unavailable;
+
 	private final VBox content = new VBox(10);
 	private final Map<String, GridPane> tabs = new LinkedHashMap<>();
 	private TabPane tabPane;
 	private GridPane mainGrid;
 	private final HBox bottomBar = new HBox(8);
+	private final Button collapse = new Button();
 
 	/**
 	 * Opens the window of a command, or brings it to the front if it is already
@@ -136,6 +152,20 @@ public final class CommandDialog {
 	public static <C extends DynamicCommand> void open(final Window owner,
 		final Object view, final Context context, final Supplier<C> supplier,
 		final Consumer<C> configure)
+	{
+		open(owner, null, view, context, supplier, configure);
+	}
+
+	/**
+	 * Same as {@link #open(Window, Object, Context, Supplier, Consumer)}, in a
+	 * panel.
+	 *
+	 * @param owner owner of the windows with error messages.
+	 * @param host shows the panel. Null for a window.
+	 */
+	public static <C extends DynamicCommand> void open(final Window owner,
+		final CommandHost host, final Object view, final Context context,
+		final Supplier<C> supplier, final Consumer<C> configure)
 	{
 		final Thread thread = new Thread(() -> {
 			final C command = supplier.get();
@@ -155,12 +185,10 @@ public final class CommandDialog {
 					if (dialog.view == view && dialog.command.getClass() == command
 						.getClass())
 					{
-						dialog.stage.setIconified(false);
-						dialog.stage.toFront();
-						dialog.stage.requestFocus();
+						dialog.toFront();
 						return;
 					}
-				new CommandDialog(owner, view, command).show();
+				new CommandDialog(owner, host, view, command).show();
 			});
 		}, "Mars command setup");
 		thread.setDaemon(true);
@@ -191,9 +219,26 @@ public final class CommandDialog {
 		});
 	}
 
-	private CommandDialog(final Window owner, final Object view,
-		final DynamicCommand command)
+	/**
+	 * Tells the commands with a panel for this view that it shows another record.
+	 * Must be called on the JavaFX thread.
+	 */
+	public static void recordChanged(final Object view) {
+		for (CommandDialog dialog : OPEN)
+			if (dialog.view == view && dialog.host != null &&
+				dialog.command instanceof RegionCommand) dialog.worker.submit(
+					() -> dialog.runSafely(() -> {
+						if (dialog.closed) return;
+						((RegionCommand) dialog.command).recordChanged();
+						Platform.runLater(dialog::update);
+					}));
+	}
+
+	private CommandDialog(final Window owner, final CommandHost host,
+		final Object view, final DynamicCommand command)
 	{
+		this.owner = owner;
+		this.host = host;
 		this.view = view;
 		this.command = command;
 		final String title = command.getInfo().getTitle();
@@ -203,19 +248,36 @@ public final class CommandDialog {
 			return thread;
 		});
 
+		unavailable = host == null ? busy.or(selecting) : busy.or(selecting).or(
+			Bindings.not(host.readyProperty()));
+
 		bottomBar.setAlignment(Pos.CENTER_LEFT);
+		if (host != null) addPanelTitle(title);
 		final List<Node> actions = new ArrayList<>();
 		for (ModuleItem<?> item : command.getInfo().inputs())
 			addItem(item, actions);
 		addButtons(actions);
+		update();
+
+		if (host != null) {
+			stage = null;
+			content.setSpacing(4);
+			content.setPadding(new Insets(4, 8, 4, 8));
+			content.getChildren().add(0, bottomBar);
+			if (tabPane != null) {
+				VBox.setVgrow(tabPane, Priority.ALWAYS);
+				tabPane.disableProperty().bind(Bindings.not(host.readyProperty()));
+			}
+			return;
+		}
 
 		content.setPadding(new Insets(10));
 		content.getChildren().add(bottomBar);
 		if (tabPane != null) VBox.setVgrow(tabPane, Priority.ALWAYS);
-		update();
 
 		final Scene scene = new Scene(content);
 		MarsThemeManager.applyTheme(scene);
+		stage = new Stage();
 		if (owner != null) stage.initOwner(owner);
 		stage.setTitle(title);
 		stage.setScene(scene);
@@ -223,13 +285,37 @@ public final class CommandDialog {
 		stage.setOnHidden(e -> closed());
 	}
 
+	private void toFront() {
+		if (stage != null) {
+			stage.setIconified(false);
+			stage.toFront();
+			stage.requestFocus();
+		}
+		else setCollapsed(false);
+	}
+
+	private void close() {
+		if (stage != null) stage.close();
+		else host.closePanel(content);
+	}
+
+	private Window getWindow() {
+		return stage != null && !closed ? stage : owner;
+	}
+
 	private void show() {
 		OPEN.add(this);
-		stage.show();
-		stage.setMinWidth(stage.getWidth());
-		stage.setMinHeight(stage.getHeight());
+		if (stage == null) {
+			host.showPanel(content, this::closed);
+			if (closed) return;
+		}
+		else {
+			stage.show();
+			stage.setMinWidth(stage.getWidth());
+			stage.setMinHeight(stage.getHeight());
+		}
 		if (command instanceof RegionCommand) {
-			moveAside();
+			if (stage != null) moveAside();
 			worker.submit(() -> runSafely(() -> ((RegionCommand) command)
 				.selectRegion()));
 		}
@@ -237,7 +323,6 @@ public final class CommandDialog {
 
 	/** Moves the window to the right of its owner, where it hides less of it. */
 	private void moveAside() {
-		final Window owner = stage.getOwner();
 		if (owner == null) return;
 		final List<Screen> screens = Screen.getScreensForRectangle(owner.getX() +
 			owner.getWidth() / 2, owner.getY() + owner.getHeight() / 2, 1, 1);
@@ -260,20 +345,46 @@ public final class CommandDialog {
 		return command instanceof Interactive;
 	}
 
-	private void addButtons(final List<Node> actions) {
+	private static Region createSpace() {
 		final Region space = new Region();
 		HBox.setHgrow(space, Priority.ALWAYS);
-		bottomBar.getChildren().add(space);
+		return space;
+	}
+
+	private void addPanelTitle(final String title) {
+		final Label label = new Label(title);
+		label.setStyle("-fx-font-weight: bold;");
+		collapse.setGraphic(ActionUtils.icon(Material.EXPAND_MORE, "1.1em"));
+		collapse.setTooltip(new Tooltip("Hide or show the settings"));
+		collapse.setOnAction(e -> setCollapsed(tabPane != null && tabPane
+			.isVisible()));
+		bottomBar.getChildren().addAll(label, collapse, createSpace());
+	}
+
+	/** Leaves only the bar with the buttons of a panel. */
+	private void setCollapsed(final boolean collapsed) {
+		if (tabPane == null || tabPane.isVisible() != collapsed) return;
+		tabPane.setVisible(!collapsed);
+		tabPane.setManaged(!collapsed);
+		content.setMaxHeight(collapsed ? Region.USE_PREF_SIZE
+			: Region.USE_COMPUTED_SIZE);
+		collapse.setGraphic(ActionUtils.icon(collapsed ? Material.EXPAND_LESS
+			: Material.EXPAND_MORE, "1.1em"));
+		host.fitPanel(content);
+	}
+
+	private void addButtons(final List<Node> actions) {
+		if (host == null) bottomBar.getChildren().add(createSpace());
 
 		final Button close = new Button(isInteractive() ? "Close" : "Cancel");
-		close.setCancelButton(true);
-		close.setOnAction(e -> stage.close());
+		close.setCancelButton(host == null);
+		close.setOnAction(e -> close());
 		if (!isInteractive()) {
 			final Button run = new Button("OK");
 			run.setDefaultButton(true);
 			run.setOnAction(e -> {
 				worker.submit(() -> runSafely(command::run));
-				stage.close();
+				close();
 			});
 			actions.add(run);
 		}
@@ -295,7 +406,7 @@ public final class CommandDialog {
 		}
 		catch (Throwable e) {
 			command.context().service(LogService.class).error(e);
-			Platform.runLater(() -> showError(closed ? stage.getOwner() : stage, e));
+			Platform.runLater(() -> showError(getWindow(), e));
 		}
 	}
 
@@ -359,15 +470,17 @@ public final class CommandDialog {
 				getTab(text);
 				return;
 			}
-			final Node node = style.startsWith("image") ? image(text) : message(
-				item);
+			final boolean image = style.startsWith("image");
+			// Too high for a panel.
+			if (image && host != null) return;
+			final Node node = image ? image(text) : message(item);
 			if (node != null) addRow(style, null, node);
 			return;
 		}
 
 		if (org.scijava.widget.Button.class.isAssignableFrom(type)) {
 			final Button button = new Button(getLabel(item));
-			button.disableProperty().bind(busy.or(selecting));
+			button.disableProperty().bind(unavailable);
 			button.setOnAction(e -> press(item));
 			addTooltip(item, button);
 			if (tabPane != null && !getGroup(style).isEmpty()) addRow(style, null,
@@ -390,7 +503,8 @@ public final class CommandDialog {
 			control instanceof CheckBox)
 		{
 			((CheckBox) control).setText(getLabel(item));
-			control.disableProperty().bind(selecting);
+			control.disableProperty().bind(host == null ? selecting : selecting.or(
+				Bindings.not(host.readyProperty())));
 			bottomBar.getChildren().add(control);
 		}
 		else addRow(style, getLabel(item), control);
@@ -427,9 +541,19 @@ public final class CommandDialog {
 		return tabs.computeIfAbsent(name, k -> {
 			final GridPane grid = createGrid();
 			grid.setPadding(new Insets(12));
-			tabPane.getTabs().add(new Tab(name, grid));
+			tabPane.getTabs().add(new Tab(name, host == null ? grid : scroll(grid)));
 			return grid;
 		});
+	}
+
+	/** Keeps the settings as narrow as in a window, in the center of a panel. */
+	private static ScrollPane scroll(final GridPane grid) {
+		grid.setMaxWidth(PANEL_WIDTH);
+		final ScrollPane scrollPane = new ScrollPane(new StackPane(grid));
+		scrollPane.setFitToWidth(true);
+		scrollPane.setStyle(
+			"-fx-background-color: transparent; -fx-background: transparent;");
+		return scrollPane;
 	}
 
 	private static GridPane createGrid() {
@@ -548,7 +672,16 @@ public final class CommandDialog {
 		comboBox.getItems().addAll(choices);
 		comboBox.setMaxWidth(Double.MAX_VALUE);
 		comboBox.valueProperty().addListener((ob, o, n) -> set(item, n));
-		updaters.add(() -> comboBox.setValue((String) item.getValue(command)));
+		updaters.add(() -> {
+			// The command may have changed the choices.
+			final List<String> current = new ArrayList<>();
+			for (Object choice : command.getInfo().getInput(item.getName())
+				.getChoices())
+				current.add(choice.toString());
+			if (!current.equals(comboBox.getItems())) comboBox.getItems().setAll(
+				current);
+			comboBox.setValue((String) item.getValue(command));
+		});
 		return comboBox;
 	}
 

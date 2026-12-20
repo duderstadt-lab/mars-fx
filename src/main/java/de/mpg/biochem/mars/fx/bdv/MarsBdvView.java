@@ -73,10 +73,12 @@ public interface MarsBdvView {
 	 * and may be called from any thread.
 	 *
 	 * @param initial the region to start with, in global coordinates.
-	 * @param range the selection is kept inside this region, which is also what
-	 *          the user gets for the whole image.
+	 * @param range the selection is kept inside this region.
+	 * @param offerWhole whether there is a button to select all of it as the
+	 *          whole image.
 	 * @return completes with the region, or null if the user cancels. Complete it
 	 *         with null to remove the box.
 	 */
-	CompletableFuture<Interval> selectRegion(Interval initial, Interval range);
+	CompletableFuture<Interval> selectRegion(Interval initial, Interval range,
+		boolean offerWhole);
 }

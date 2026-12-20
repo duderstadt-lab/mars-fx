@@ -221,7 +221,8 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	
 	private Interval interval;
 	private DnaMoleculePreviewOverlay previewOverlay;
-	private final RegionSelector regionSelector = new RegionSelector(this);
+	private final RegionSelector regionSelector = new RegionSelector(this,
+		true);
 	private boolean activeOverlay = false;
 	private List<DNASegment> segments;
 

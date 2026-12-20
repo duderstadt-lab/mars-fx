@@ -93,12 +93,12 @@ class ToolsSection extends ImageSection {
 			return;
 		}
 
-		if (archive.isSingleMolecule()) add("Track Peaks...",
-			"Find and track peaks and add them as molecules",
+		if (archive.isSingleMolecule()) box.getChildren().add(panelCommandButton(
+			"Track Peaks", "Find and track peaks and add them as molecules",
 			MarsPeakTrackerBdvCommand::new, command -> {
 				command.setBdvView(pane);
 				command.setArchive(archive.get());
-			});
+			}));
 		if (archive.isObject()) add("Find Objects...",
 			"Find and track objects and add them to the archive",
 			MarsObjectTrackerBdvCommand::new, command -> {

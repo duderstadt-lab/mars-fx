@@ -77,10 +77,14 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
 import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
 import de.mpg.biochem.mars.molecule.SingleMoleculeArchive;
 import de.mpg.biochem.mars.object.ObjectArchive;
+import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
+import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import javafx.application.Platform;
+import javafx.beans.value.ObservableBooleanValue;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 
 /**
@@ -93,7 +97,9 @@ import javafx.scene.paint.Color;
  * Methods must be called on the JavaFX thread, except for those of
  * {@link MarsBdvView}, which the commands call from other threads.
  */
-public class MarsImagePane extends BorderPane implements MarsBdvView {
+public class MarsImagePane extends BorderPane implements MarsBdvView,
+	CommandHost
+{
 
 	/** Initial color of overlays. */
 	public static final Color OVERLAY_COLOR = Color.rgb(255, 204, 0);
@@ -373,6 +379,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 						nextViewUID)) viewer.showView(nextView);
 					else centerOnMolecule();
 					nextView = null;
+					CommandDialog.recordChanged(this);
 				});
 			}
 			// Anything not caught here would vanish in the executor and leave
@@ -458,6 +465,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		sections.clear();
 		locationSection = null;
 		if (viewer != null) {
+			viewerPane.closeBottomPanel();
 			viewer.dispose();
 			viewer = null;
 			viewerPane = null;
@@ -606,11 +614,38 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 
 	@Override
 	public CompletableFuture<Interval> selectRegion(final Interval initial,
-		final Interval range)
+		final Interval range, final boolean offerWhole)
 	{
 		final MarsViewerFX current = viewer;
 		return current == null ? CompletableFuture.completedFuture(null) : current
-			.selectRegion(initial, range);
+			.selectRegion(initial, range, offerWhole);
+	}
+
+	// ---------------------------------------------------------------------
+	// Panel with the settings of a tool
+
+	@Override
+	public void showPanel(final Region panel, final Runnable closed) {
+		// The archive window may have been closed meanwhile.
+		if (viewerPane == null) closed.run();
+		else viewerPane.showBottomPanel(panel, closed);
+	}
+
+	@Override
+	public void closePanel(final Region panel) {
+		if (viewerPane != null && viewerPane.getBottomPanel() == panel) viewerPane
+			.closeBottomPanel();
+	}
+
+	@Override
+	public void fitPanel(final Region panel) {
+		if (viewerPane != null && viewerPane.getBottomPanel() == panel) viewerPane
+			.fitBottomPanel();
+	}
+
+	@Override
+	public ObservableBooleanValue readyProperty() {
+		return loaded;
 	}
 
 	// ---------------------------------------------------------------------

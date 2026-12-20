@@ -248,7 +248,8 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	private Interval interval;
 	private PeakPreviewOverlay previewOverlay;
 	private boolean activeOverlay = false;
-	private final RegionSelector regionSelector = new RegionSelector(this);
+	private final RegionSelector regionSelector = new RegionSelector(this,
+		true);
 	private final AtomicInteger progressInteger = new AtomicInteger(0);
 
 	// The preview is computed off the paint thread: finding and fitting every
@@ -584,7 +585,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 
 	/** Everything the preview depends on besides the time point. */
 	private String previewSettings() {
-		return source + "|" + region + "|" + (interval == null ? "" : interval
+		return bdvView.getMetadataUID() + "|" + source + "|" + region + "|" + (interval == null ? "" : interval
 			.min(0) + "," + interval.min(1) + "," + interval.max(0) + "," + interval
 				.max(1)) + "|" + useDogFilter + "|" + dogFilterRadius + "|" +
 			threshold + "|" + minimumDistance + "|" + fitRadius + "|" + RsquaredMin;
@@ -603,6 +604,20 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	/** Called when the {@link #preview} parameter value changes. */
 	protected void previewChanged() {
 		if (!preview) cancel();
+	}
+
+	@Override
+	public void recordChanged() {
+		final List<String> names = bdvView.getSourceNames();
+		getInfo().getMutableInput("source", String.class).setChoices(names);
+		if (!names.contains(source)) source = names.get(0);
+		regionSelector.cancel();
+		interval = RegionSelector.getDefaultRegion(bdvView);
+		// It may have failed while the record was loading.
+		requestedPreviewKey = null;
+		previewKey = null;
+		bdvView.repaintOverlays();
+		selectRegion();
 	}
 
 	@Override

@@ -39,6 +39,7 @@ import java.util.function.Supplier;
 import org.scijava.command.DynamicCommand;
 
 import de.mpg.biochem.mars.fx.dialogs.CommandDialog;
+import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
 import de.mpg.biochem.mars.molecule.Molecule;
 import javafx.geometry.Insets;
@@ -126,13 +127,28 @@ public abstract class ImageSection {
 		final String tooltip, final Supplier<C> command,
 		final Consumer<C> configure)
 	{
+		return commandButton(text, tooltip, null, command, configure);
+	}
+
+	/** Same, with the settings in a panel below the image. */
+	protected <C extends DynamicCommand> Button panelCommandButton(
+		final String text, final String tooltip, final Supplier<C> command,
+		final Consumer<C> configure)
+	{
+		return commandButton(text, tooltip, pane, command, configure);
+	}
+
+	private <C extends DynamicCommand> Button commandButton(final String text,
+		final String tooltip, final CommandHost host, final Supplier<C> command,
+		final Consumer<C> configure)
+	{
 		final Button button = new Button(text);
 		button.setTooltip(new Tooltip(tooltip));
 		button.setMaxWidth(Double.MAX_VALUE);
 		if (pane.isMoleculeView()) button.disableProperty().bind(pane
 			.moleculeSelectedProperty().not());
 		button.setOnAction(e -> CommandDialog.open(button.getScene().getWindow(),
-			pane, pane.getContext(), command, configure));
+			host, pane, pane.getContext(), command, configure));
 		return button;
 	}
 
