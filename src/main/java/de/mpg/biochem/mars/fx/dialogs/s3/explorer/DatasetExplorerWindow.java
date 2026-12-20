@@ -1704,7 +1704,8 @@ public class DatasetExplorerWindow {
             else skippedArchives++;
         }
         NewArchiveWizard wizard = new NewArchiveWizard(stage, containers, skippedArchives,
-                localMode, endpointField.getText().trim(), sourceBucket(), darkMode);
+                localMode, endpointField.getText().trim(), sourceBucket(), darkMode,
+                context);
         wizard.setOnCreated(this::archiveCreated);
         wizard.show();
     }

@@ -39,6 +39,7 @@ import java.util.function.Consumer;
 import java.util.prefs.Preferences;
 
 import org.kordamp.ikonli.fontawesome.FontAwesome;
+import org.scijava.Context;
 
 import de.mpg.biochem.mars.fx.dialogs.RoverConfirmationDialog;
 import de.mpg.biochem.mars.fx.molecule.metadataTab.BdvSourceOptionsPane;
@@ -59,6 +60,7 @@ import javafx.event.ActionEvent;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonBar.ButtonData;
@@ -102,7 +104,9 @@ import javafx.util.StringConverter;
  * the explorer's filter. Every dataset inside a container (typically one per
  * stage position, Pos0…PosN, each a multi-channel time series) becomes one
  * {@link MarsOMEMetadata} record, carrying the {@link MarsBdvSource}s defined
- * for it — usually one per channel.
+ * for it — usually one per channel. The times, channels and other acquisition
+ * settings come from the Micromanager {@code metadata.txt} in the dataset's
+ * folder, if there is one.
  *
  * <p>Layout:
  * <pre>
@@ -321,6 +325,7 @@ public class NewArchiveWizard extends Dialog<Void> {
     private final String endpoint;
     private final String bucketOrRoot;
     private final int skippedArchives;
+    private final Context context;
 
     // Model
     private final List<ContainerNode> containers = new ArrayList<>();
@@ -383,11 +388,15 @@ public class NewArchiveWizard extends Dialog<Void> {
      * @param endpoint S3 server (cloud source); ignored for local
      * @param bucketOrRoot current bucket (cloud) or indexed root folder (local)
      * @param darkMode current theme
+     * @param context SciJava context for reading metadata.txt files; if null, records
+     *          only get the dimensions of their datasets
      */
     public NewArchiveWizard(Window owner, List<Container> containers,
                             int skippedArchives, boolean localSource,
-                            String endpoint, String bucketOrRoot, boolean darkMode)
+                            String endpoint, String bucketOrRoot, boolean darkMode,
+                            Context context)
     {
+        this.context = context;
         this.localSource = localSource;
         this.endpoint = endpoint == null ? "" : endpoint;
         this.bucketOrRoot = bucketOrRoot == null ? "" : bucketOrRoot;
@@ -1256,6 +1265,9 @@ public class NewArchiveWizard extends Dialog<Void> {
         final boolean open = openAfterCreate.isSelected();
         final List<DatasetRecord> records = includedRecords();
 
+        // Datasets whose metadata.txt is missing or could not be used, with the reason.
+        final List<String> withoutTxt = new ArrayList<>();
+
         setBusy(true, "Creating " + name + " …");
 
         Task<Void> task = new Task<Void>() {
@@ -1265,22 +1277,23 @@ public class NewArchiveWizard extends Dialog<Void> {
                         + " already exists. Choose another name or folder.");
 
                 MoleculeArchive<?, MarsOMEMetadata, ?, ?> archive = type.create(name);
+                int done = 0;
                 for (DatasetRecord r : records) {
-                    MarsOMEMetadata metadata = new MarsOMEMetadata(r.uid);
+                    updateMessage("Reading metadata " + ++done + " of " + records.size()
+                            + " …");
+                    MarsOMEMetadata metadata = createMetadata(r, withoutTxt);
                     metadata.setSourceDirectory(r.url());
-                    // Sizes and planes from the dataset, so tracking can use the record.
-                    metadata.setImage(MarsN5ImageMetadata.createImage(
-                            r.entry.getDimensions(), r.displayName()), 0);
                     for (MarsBdvSource s : r.sources) metadata.putBdvSource(s);
-                    metadata.logln("Created in the Dataset Explorer from dataset "
-                            + r.datasetName() + " of " + r.url());
                     archive.putMetadata(metadata);
                 }
+                updateMessage("Saving " + name + " …");
 
                 LogBuilder builder = new LogBuilder();
                 String log = LogBuilder.buildTitleBlock("New Archive (Dataset Explorer)");
                 builder.addParameter("Archive type", type.archiveClassName);
                 builder.addParameter("Metadata records", records.size());
+                builder.addParameter("Records from metadata.txt", records.size()
+                        - withoutTxt.size());
                 builder.addParameter("Destination", dest);
                 log += builder.buildParameterList();
                 log += "\n" + LogBuilder.endBlock(true);
@@ -1300,8 +1313,10 @@ public class NewArchiveWizard extends Dialog<Void> {
             }
         };
 
+        task.messageProperty().addListener((o, was, now) -> createStatus.setText(now));
         task.setOnSucceeded(e -> {
             setBusy(false, "");
+            if (!withoutTxt.isEmpty()) showWithoutTxt(withoutTxt, records.size());
             if (onCreated != null) onCreated.accept(new ArchiveDestinationPane.Created(
                     dest, name, destinationPane.relativeToSource(dest), open));
             close();
@@ -1315,6 +1330,45 @@ public class NewArchiveWizard extends Dialog<Void> {
         Thread t = new Thread(task, "NewArchiveWizard-create");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** The record of a dataset, from its metadata.txt or else its dimensions. */
+    private MarsOMEMetadata createMetadata(DatasetRecord r, List<String> withoutTxt) {
+        String dataset = r.datasetName() + " of " + r.url();
+        String reason = "no readable metadata.txt";
+        try {
+            MarsOMEMetadata metadata = MarsN5ImageMetadata.readMetadata(r.uid, r.url(),
+                    r.datasetName(), r.entry.getDimensions(), context);
+            if (metadata != null) {
+                metadata.logln("Created in the Dataset Explorer from metadata.txt in dataset "
+                        + dataset);
+                return metadata;
+            }
+        }
+        catch (RuntimeException ex) {
+            reason = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+        }
+        withoutTxt.add(r.displayName() + " (" + r.container.container.name + "): " + reason);
+        MarsOMEMetadata metadata = new MarsOMEMetadata(r.uid);
+        // Sizes and planes from the dataset, so tracking can use the record.
+        metadata.setImage(MarsN5ImageMetadata.createImage(r.entry.getDimensions(),
+                r.displayName()), 0);
+        metadata.logln("Created in the Dataset Explorer from the dimensions of dataset "
+                + dataset + ", without times: " + reason);
+        return metadata;
+    }
+
+    private void showWithoutTxt(List<String> withoutTxt, int total) {
+        int shown = Math.min(withoutTxt.size(), 10);
+        String list = String.join("\n", withoutTxt.subList(0, shown));
+        if (withoutTxt.size() > shown) list += "\n… and " + (withoutTxt.size() - shown)
+                + " more";
+        Alert alert = new Alert(Alert.AlertType.WARNING, list, ButtonType.OK);
+        alert.initOwner(getDialogPane().getScene().getWindow());
+        alert.setTitle("New Molecule Archive");
+        alert.setHeaderText("The archive was created, but " + withoutTxt.size() + " of "
+                + total + " metadata record(s) have no times or acquisition settings.");
+        alert.showAndWait();
     }
 
     private void setBusy(boolean on, String message) {

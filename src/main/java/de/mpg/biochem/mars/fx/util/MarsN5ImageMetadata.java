@@ -28,22 +28,36 @@
  */
 package de.mpg.biochem.mars.fx.util;
 
+import java.util.Map;
+
 import org.janelia.saalfeldlab.n5.DatasetAttributes;
 import org.janelia.saalfeldlab.n5.N5Reader;
+import org.scijava.Context;
 
 import de.mpg.biochem.mars.metadata.MarsBdvSource;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.metadata.MarsOMEImage;
+import de.mpg.biochem.mars.metadata.MarsOMEMetadata;
 import de.mpg.biochem.mars.metadata.MarsOMEPlane;
+import de.mpg.biochem.mars.n5.MarsN5ImagePlusOpener;
 import de.mpg.biochem.mars.n5.MarsN5ViewerReaderFun;
+import io.scif.Metadata;
+import io.scif.ome.OMEMetadata;
+import io.scif.services.TranslatorService;
+import ome.xml.meta.OMEXMLMetadata;
 import ome.xml.model.enums.DimensionOrder;
 import ome.xml.model.primitives.NonNegativeInteger;
 import ome.xml.model.primitives.PositiveInteger;
 
 /**
- * Builds the OME image entry of a metadata record from the dimensions of an
- * N5/Zarr dataset, for records created from N5 data rather than from an
- * opened image. Mars writes datasets as XY[Z]CT, so the sizes are read from
+ * Builds metadata records for N5/Zarr datasets, for archives created from N5
+ * data rather than from an opened image.
+ *
+ * <p>{@link #readMetadata} uses the Micromanager {@code metadata.txt} that the
+ * Mars conversion scripts copy into each dataset folder, giving the record the
+ * same times, channels and plane fields as tracking the opened image would.
+ *
+ * <p>Without that file only the dimensions are known. Mars writes datasets as XY[Z]CT, so the sizes are read from
  * that order and one plane is made per Z, C and T. Planes carry no timing
  * (deltaT stays unset), so tracked tables get a T column but no Time_(s)
  * column until timing is added to the record.
@@ -137,5 +151,78 @@ public final class MarsN5ImageMetadata {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Build a record from the Micromanager {@code metadata.txt} in the folder of
+	 * a dataset. The file describes the planned acquisition, so the record is
+	 * fitted to the dimensions of the dataset where they differ.
+	 *
+	 * @param uid UID of the new record
+	 * @param n5Path path or URL of the N5/Zarr container
+	 * @param dataset dataset inside the container
+	 * @param dims dimensions of the dataset in XY[Z]CT order
+	 * @param context the SciJava context with the format services
+	 * @return the record, or null if there is no such file or it can't be read
+	 * @throws IllegalArgumentException if the channels or Z slices in the file
+	 *           are not those of the dataset, so its planes can't be assigned
+	 */
+	public static MarsOMEMetadata readMetadata(String uid, String n5Path,
+		String dataset, long[] dims, Context context)
+	{
+		if (context == null) return null;
+		Metadata source = MarsN5ImagePlusOpener.readMicromanagerMetadata(n5Path,
+			dataset, context);
+		if (source == null) return null;
+
+		OMEMetadata ome = new OMEMetadata(context);
+		if (!context.service(TranslatorService.class).translate(source, ome, true))
+			return null;
+		OMEXMLMetadata xml = ome.getRoot();
+		xml.setImageName(source.get(0).getName(), 0);
+		// The Micromanager format stores the position as an annotation.
+		try {
+			if (xml.getDoubleAnnotationCount() > 0 && "ImageID".equals(xml
+				.getDoubleAnnotationID(0))) xml.setImageID("Image:" + xml
+					.getDoubleAnnotationValue(0).intValue(), 0);
+		}
+		catch (NullPointerException e) {
+			// The getters throw this when there are no annotations.
+		}
+
+		MarsOMEMetadata metadata = new MarsOMEMetadata(uid, xml);
+		fitToDataset(metadata.getImage(0), dims);
+		return metadata;
+	}
+
+	/**
+	 * Make the sizes and planes of an image those of the dataset. Planes keep
+	 * their times and fields, planes past the end are dropped, and planes the
+	 * file doesn't have are added without a time.
+	 */
+	static void fitToDataset(MarsOMEImage image, long[] dims) {
+		int[] s = sizesXYZCT(dims);
+		if (image.getSizeZ() != s[2] || image.getSizeC() != s[3])
+			throw new IllegalArgumentException("metadata.txt has " + image
+				.getSizeC() + " channel(s) and " + image.getSizeZ() +
+				" Z slice(s), but the dataset has " + s[3] + " and " + s[2]);
+
+		MarsOMEImage complete = createImage(dims, null);
+		image.planes().filter(p -> p.getT() < s[4]).forEach(p -> {
+			int index = (int) complete.getPlaneIndex(p.getZ(), p.getC(), p.getT());
+			p.setPlaneIndex(index);
+			complete.setPlane(p, index);
+		});
+		image.setDimensionOrder(complete.getDimensionOrder());
+		image.setSizeX(new PositiveInteger(s[0]));
+		image.setSizeY(new PositiveInteger(s[1]));
+		image.setSizeT(new PositiveInteger(s[4]));
+		Map<Integer, MarsOMEPlane> planes = image.getPlanes();
+		planes.clear();
+		complete.getPlanes().forEach((index, plane) -> {
+			plane.setImage(image);
+			plane.setImageID(image.getImageID());
+			planes.put(index, plane);
+		});
 	}
 }
