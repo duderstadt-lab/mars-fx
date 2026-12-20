@@ -87,6 +87,7 @@ import de.mpg.biochem.mars.fx.util.FijiLuts;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -201,6 +202,9 @@ public class MarsViewerFX extends BorderPane {
 	private final AffineTransform3D shownTransform = new AffineTransform3D();
 	private ViewerMouseTool mouseTool;
 	private boolean mouseToolActive = false;
+	private ViewerClickFinder clickFinder;
+	// The left button was pressed while there was no mouse tool.
+	private boolean pressedOnImage = false;
 	private Runnable cancelRegionSelection;
 
 	// Render-pixel size of the canvas, read by the painter thread.
@@ -535,6 +539,41 @@ public class MarsViewerFX extends BorderPane {
 			transform.apply(new double[] { x, y, 0 }, target);
 			transform.set(transform.get(0, 3) - target[0] + canvasWidth / 2.0, 0, 3);
 			transform.set(transform.get(1, 3) - target[1] + canvasHeight / 2.0, 1,
+				3);
+			state.setViewerTransform(transform);
+		});
+	}
+
+	/** The zoom, position and timepoint shown, to show them in another viewer. */
+	public static final class View {
+
+		private final AffineTransform3D transform;
+		private final double width, height;
+		private final int timepoint;
+
+		private View(final AffineTransform3D transform, final double width,
+			final double height, final int timepoint)
+		{
+			this.transform = transform;
+			this.width = width;
+			this.height = height;
+			this.timepoint = timepoint;
+		}
+	}
+
+	public View getView() {
+		return new View(state.getViewerTransform(), canvasWidth, canvasHeight, state
+			.getCurrentTimepoint());
+	}
+
+	/** Shows a view with the same zoom and the same position in the center. */
+	public void showView(final View view) {
+		state.setCurrentTimepoint(Math.max(0, Math.min(state.getNumTimepoints() -
+			1, view.timepoint)));
+		showWhenSized(() -> {
+			final AffineTransform3D transform = view.transform.copy();
+			transform.set(transform.get(0, 3) + (canvasWidth - view.width) / 2, 0, 3);
+			transform.set(transform.get(1, 3) + (canvasHeight - view.height) / 2, 1,
 				3);
 			state.setViewerTransform(transform);
 		});
@@ -944,10 +983,7 @@ public class MarsViewerFX extends BorderPane {
 		gc.clearRect(0, 0, w, h);
 		if (disposed || w <= 0 || h <= 0 || state.getSources().isEmpty()) return;
 
-		final AffineTransform3D transform = shownTransform.copy();
-		transform.scale(1 / outputScale);
-		final ViewerOverlay.ViewPosition view = new ViewerOverlay.ViewPosition(
-			transform, state.getCurrentTimepoint(), w, h);
+		final ViewerOverlay.ViewPosition view = overlayPosition();
 		for (ViewerOverlay overlay : new ArrayList<>(overlays)) {
 			gc.save();
 			try {
@@ -959,10 +995,39 @@ public class MarsViewerFX extends BorderPane {
 		}
 	}
 
+	private ViewerOverlay.ViewPosition overlayPosition() {
+		final AffineTransform3D transform = shownTransform.copy();
+		transform.scale(1 / outputScale);
+		return new ViewerOverlay.ViewPosition(transform, state
+			.getCurrentTimepoint(), overlayCanvas.getWidth(), overlayCanvas
+				.getHeight());
+	}
+
 	/** Sets the tool that gets mouse events first, or null for none. */
 	public void setMouseTool(final ViewerMouseTool tool) {
 		mouseTool = tool;
 		mouseToolActive = false;
+		pressedOnImage = false;
+		canvasPane.setCursor(null);
+	}
+
+	/**
+	 * Sets what finds the things that can be clicked in the overlays, or null
+	 * for none. Nothing can be clicked while there is a mouse tool.
+	 */
+	public void setClickFinder(final ViewerClickFinder finder) {
+		clickFinder = finder;
+	}
+
+	private Runnable findClick(final MouseEvent e) {
+		return clickFinder == null || mouseTool != null || disposed || state
+			.getSources().isEmpty() ? null : clickFinder.find(overlayPosition(), e
+				.getX(), e.getY());
+	}
+
+	/** Gives the image the keyboard focus. */
+	public void focusImage() {
+		canvasPane.requestFocus();
 	}
 
 	/**
@@ -1077,7 +1142,10 @@ public class MarsViewerFX extends BorderPane {
 	private void installInputHandlers() {
 		canvasPane.addEventHandler(MouseEvent.MOUSE_MOVED, e -> {
 			updateMouse(e);
-			if (mouseTool == null) return;
+			if (mouseTool == null) {
+				canvasPane.setCursor(findClick(e) == null ? null : Cursor.HAND);
+				return;
+			}
 			final double[] position = mousePosition();
 			mouseTool.moved(position[0], position[1]);
 		});
@@ -1091,6 +1159,8 @@ public class MarsViewerFX extends BorderPane {
 			canvasPane.requestFocus();
 			updateMouse(e);
 			if (activeDrag != null || mouseToolActive) return;
+			pressedOnImage = mouseTool == null && e
+				.getButton() == MouseButton.PRIMARY;
 			if (mouseTool != null && e.getButton() == MouseButton.PRIMARY) {
 				final double[] position = mousePosition();
 				final double tolerance = HIT_TOLERANCE * outputScale / Math.hypot(state
@@ -1133,6 +1203,11 @@ public class MarsViewerFX extends BorderPane {
 				activeDrag = null;
 			}
 			e.consume();
+			if (!pressedOnImage || e.getButton() != MouseButton.PRIMARY) return;
+			pressedOnImage = false;
+			// Otherwise the image was dragged.
+			final Runnable click = e.isStillSincePress() ? findClick(e) : null;
+			if (click != null) click.run();
 		});
 
 		canvasPane.addEventHandler(ScrollEvent.SCROLL, e -> {

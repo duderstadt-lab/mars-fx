@@ -65,7 +65,9 @@ import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.bdv.SourceDisplaySettings;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
+import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.View;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFXPane;
+import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay.ViewPosition;
 import de.mpg.biochem.mars.metadata.MarsBdvSource;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.DnaMoleculeArchive;
@@ -126,6 +128,11 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	private ExecutorService background;
 	private final AtomicLong loadGeneration = new AtomicLong();
 
+	private Consumer<String> moleculeOpener;
+	// Shown instead of centering on this molecule once the record is loaded.
+	private View nextView;
+	private String nextViewUID;
+
 	// Saved with the archive window.
 	private boolean sidePanelVisible = true;
 	private SourceSettings sourceSettings = new SourceSettings();
@@ -162,6 +169,14 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		final Function<MarsImagePane, List<ImageSection>> sectionFactory)
 	{
 		this.sectionFactory = Objects.requireNonNull(sectionFactory);
+	}
+
+	/**
+	 * Sets what is called with the UID of a molecule when it is clicked, or null
+	 * so that molecules can not be clicked.
+	 */
+	public void setMoleculeOpener(final Consumer<String> moleculeOpener) {
+		this.moleculeOpener = moleculeOpener;
 	}
 
 	// ---------------------------------------------------------------------
@@ -227,7 +242,62 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		sections.forEach(ImageSection::recordChanged);
 	}
 
+	/**
+	 * Shows the zoom, position and timepoint of a view instead of centering on
+	 * the molecule, and the overlays that are shown in another pane, for all
+	 * molecules. Called after the molecule clicked there is shown here.
+	 *
+	 * @param other the pane where the molecule was clicked, may be this one.
+	 * @param view what it showed at that time.
+	 */
+	public void continueFrom(final MarsImagePane other, final View view) {
+		if (viewer == null || molecule == null) return;
+		if (loaded.get()) viewer.showView(view);
+		else {
+			nextView = view;
+			nextViewUID = molecule.getUID();
+		}
+		if (other != this) for (ImageSection section : sections)
+			other.sections.stream().filter(s -> s.getTitle().equals(section
+				.getTitle())).findFirst().ifPresent(s -> showSameOverlay(s, section));
+		// After the table of molecules, which takes the focus later.
+		final MarsViewerFX viewer = this.viewer;
+		Platform.runLater(viewer::focusImage);
+	}
+
+	/** Switches on what is switched on in {@code from}, for all molecules. */
+	private static void showSameOverlay(final ImageSection from,
+		final ImageSection to)
+	{
+		if (!(from instanceof MoleculeOverlaySection) ||
+			!((MoleculeOverlaySection<?>) from).isShown()) return;
+		final Map<String, String> settings = from.getSettings();
+		settings.values().removeIf(value -> !"true".equals(value));
+		settings.put("all", "true");
+		to.setSettings(settings);
+	}
+
+	/** What a click on the overlays does, or null if no molecule is there. */
+	private Runnable findClick(final ViewPosition view, final double x,
+		final double y)
+	{
+		if (moleculeOpener == null || !loaded.get()) return null;
+		MoleculeOverlaySection.Hit nearest = null;
+		for (ImageSection section : sections) {
+			if (!(section instanceof MoleculeOverlaySection)) continue;
+			final MoleculeOverlaySection.Hit hit =
+				((MoleculeOverlaySection<?>) section).find(view, x, y);
+			if (hit != null && (nearest == null || hit.distance < nearest.distance))
+				nearest = hit;
+		}
+		if (nearest == null || molecule != null && molecule.getUID().equals(
+			nearest.uid)) return null;
+		final String uid = nearest.uid;
+		return () -> moleculeOpener.accept(uid);
+	}
+
 	private void showNothing(final String message) {
+		nextView = null;
 		loadGeneration.incrementAndGet();
 		metaUID = null;
 		shownSources = null;
@@ -262,6 +332,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		if (sameRecord && newSources.equals(shownSources)) return !loaded.get();
 
 		loaded.set(false);
+		nextView = null;
 		// Sources are cached by record, so edited ones must be opened again.
 		final String opened = openedSources.get(metadata.getUID());
 		if (opened != null && !opened.equals(newSources)) closeSources();
@@ -298,7 +369,10 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 					applySourceSettings(viewer);
 					loaded.set(true);
 					storeSourceSettings(false);
-					centerOnMolecule();
+					if (nextView != null && molecule != null && molecule.getUID().equals(
+						nextViewUID)) viewer.showView(nextView);
+					else centerOnMolecule();
+					nextView = null;
 				});
 			}
 			// Anything not caught here would vanish in the executor and leave
@@ -346,6 +420,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		viewer = viewerPane.getViewer();
 		viewer.setShowRenderStats(false);
 		viewer.setRendering(rendering);
+		viewer.setClickFinder(this::findClick);
 		setCenter(viewerPane);
 
 		viewer.getConverterSetups().listeners().add(
@@ -377,6 +452,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	private void disposeViewer() {
 		loadGeneration.incrementAndGet();
 		loaded.set(false);
+		nextView = null;
 		captureSectionSettings();
 		sections.forEach(ImageSection::dispose);
 		sections.clear();
@@ -424,6 +500,11 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 	/** The viewer. Set whenever there are sections. */
 	public MarsViewerFX getViewer() {
 		return viewer;
+	}
+
+	/** The sections (a copy). */
+	List<ImageSection> getSections() {
+		return new ArrayList<>(sections);
 	}
 
 	public Context getContext() {

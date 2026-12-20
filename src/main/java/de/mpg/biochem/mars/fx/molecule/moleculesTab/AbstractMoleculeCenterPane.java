@@ -191,6 +191,10 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 		});
 	}
 
+	public void showImageTab() {
+		tabPane.getSelectionModel().select(imageTab);
+	}
+
 	public MarsImagePane getImagePane() {
 		return imagePane;
 	}

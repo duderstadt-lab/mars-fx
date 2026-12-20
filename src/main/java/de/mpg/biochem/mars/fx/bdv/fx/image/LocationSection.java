@@ -40,6 +40,7 @@ import org.controlsfx.control.SearchableComboBox;
 
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.table.MarsTable;
+import javafx.geometry.Bounds;
 import javafx.scene.Node;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
@@ -50,6 +51,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.paint.Color;
+import javafx.scene.text.Text;
 
 /**
  * Where molecules are: which columns or parameters hold the position, what is
@@ -69,7 +71,14 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		double[] trackX, trackY;
 		// Position by timepoint, if the circle follows the molecule.
 		Map<Integer, double[]> positions;
+		// Where the label goes by timepoint, if it is not next to the circle.
+		Map<Integer, double[]> labels;
 		Color rainbow;
+
+		/** The start of the UID. */
+		String getLabel() {
+			return uid.substring(0, Math.min(6, uid.length()));
+		}
 	}
 
 	private final GridPane grid = grid();
@@ -266,13 +275,23 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		final String y = yColumn.getValue();
 		final boolean withTrack = table && track.isSelected();
 		final boolean withPositions = table && t != null && follow.isSelected();
+		final boolean withLabel = label.isSelected();
+		final List<ImageSection> others = pane.getSections();
+		others.remove(this);
 		return molecule -> {
-			final double[] position = position(molecule, from, x, y);
+			double[] position = position(molecule, from, x, y);
+			for (ImageSection section : others)
+				if (position == null) position = section.getPosition(molecule);
 			if (position == null) return null;
 			final Location location = new Location();
 			location.uid = molecule.getUID();
 			location.x = position[0];
 			location.y = position[1];
+			if (withLabel) for (ImageSection section : others) {
+				final Map<Integer, double[]> labels = section.getLabelPositions(
+					molecule);
+				if (labels != null && !labels.isEmpty()) location.labels = labels;
+			}
 			// Always the same color for the same molecule.
 			location.rainbow = Color.hsb(Math.floorMod(location.uid.hashCode() *
 				31L, 360), 0.85, 1);
@@ -324,25 +343,57 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 			gc.stroke();
 		}
 
-		final double vx = view.x(item.x, item.y);
-		final double vy = view.y(item.x, item.y);
-		if (label.isSelected() && isVisible(vx, vy, r, view)) gc.fillText(item.uid
-			.substring(0, Math.min(6, item.uid.length())), vx + r + 5, vy);
-
-		if (!circle.isSelected()) return;
-		if (item.positions == null) strokeCircle(gc, view, vx, vy, r);
-		else {
-			final double[] position = item.positions.get(view.timepoint);
-			if (position != null && !Double.isNaN(position[0]) && !Double.isNaN(
-				position[1])) strokeCircle(gc, view, view.x(position[0], position[1]),
-					view.y(position[0], position[1]), r);
-		}
+		final double[] start = labelStart(view, item, r);
+		if (start != null) gc.fillText(item.getLabel(), start[0], start[1]);
+		final double[] center = circleCenter(view, item);
+		if (center != null && isVisible(center[0], center[1], r, view)) gc
+			.strokeOval(center[0] - r, center[1] - r, 2 * r, 2 * r);
 	}
 
-	private static void strokeCircle(final GraphicsContext gc,
-		final ViewPosition view, final double x, final double y, final double r)
+	/** Where the label starts on the canvas, or null if there is none. */
+	private double[] labelStart(final ViewPosition view, final Location item,
+		final double r)
 	{
-		if (isVisible(x, y, r, view)) gc.strokeOval(x - r, y - r, 2 * r, 2 * r);
+		if (!label.isSelected()) return null;
+		if (item.labels != null) {
+			final double[] position = item.labels.get(view.timepoint);
+			if (position != null) return new double[] { view.x(position[0],
+				position[1]) + 5, view.y(position[0], position[1]) };
+			// Not there in this timepoint.
+			if (!circle.isSelected()) return null;
+		}
+		final double x = view.x(item.x, item.y), y = view.y(item.x, item.y);
+		return isVisible(x, y, r, view) ? new double[] { x + r + 5, y } : null;
+	}
+
+	/** The center of the circle on the canvas, or null if there is none. */
+	private double[] circleCenter(final ViewPosition view, final Location item) {
+		if (!circle.isSelected()) return null;
+		final double[] position = item.positions == null ? new double[] { item.x,
+			item.y } : item.positions.get(view.timepoint);
+		return position == null || Double.isNaN(position[0] + position[1]) ? null
+			: new double[] { view.x(position[0], position[1]), view.y(position[0],
+				position[1]) };
+	}
+
+	/** The label and the circle can be clicked, the label first. */
+	@Override
+	protected double distance(final ViewPosition view, final Location item,
+		final double x, final double y)
+	{
+		final double r = number(radius) * view.scale();
+		final double[] start = labelStart(view, item, r);
+		// Measuring the text is slow, so only if the mouse is at its height.
+		if (start != null && Math.abs(y - start[1]) < 30 && x >= start[0]) {
+			final Bounds text = new Text(item.getLabel()).getLayoutBounds();
+			if (text.contains(x - start[0], y - start[1])) return Math.abs(y -
+				start[1] - text.getCenterY()) / 1000;
+		}
+		final double[] center = circleCenter(view, item);
+		if (center == null) return Double.POSITIVE_INFINITY;
+		final double distance = Math.hypot(x - center[0], y - center[1]);
+		return distance <= r + CLICK_TOLERANCE ? distance
+			: Double.POSITIVE_INFINITY;
 	}
 
 	private static boolean isVisible(final double x, final double y,

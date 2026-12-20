@@ -94,8 +94,19 @@ public abstract class ImageSection {
 	/**
 	 * Where the Image tab of the molecules centers on a molecule, if its location
 	 * is not in the table or parameters. Null if this section does not know.
+	 * Also used for its label, on a background thread, so it must not use any
+	 * controls.
 	 */
 	protected double[] getPosition(final Molecule molecule) {
+		return null;
+	}
+
+	/**
+	 * Where to put the label of a molecule in each timepoint, if this section
+	 * draws something that changes over time. Null if it does not. Used on a
+	 * background thread, so it must not use any controls.
+	 */
+	protected Map<Integer, double[]> getLabelPositions(final Molecule molecule) {
 		return null;
 	}
 

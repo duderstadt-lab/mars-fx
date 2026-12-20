@@ -125,4 +125,13 @@ class DnaSection extends MoleculeOverlaySection<DNASegment> {
 			.getY1()), view.x(dna.getX2(), dna.getY2()), view.y(dna.getX2(), dna
 				.getY2()));
 	}
+
+	@Override
+	protected double distance(final ViewPosition view, final DNASegment dna,
+		final double x, final double y)
+	{
+		return ifNear(distanceToLine(x, y, view.x(dna.getX1(), dna.getY1()), view
+			.y(dna.getX1(), dna.getY1()), view.x(dna.getX2(), dna.getY2()), view.y(
+				dna.getX2(), dna.getY2())), number(thickness));
+	}
 }

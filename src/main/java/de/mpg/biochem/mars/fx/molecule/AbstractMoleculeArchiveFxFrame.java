@@ -43,6 +43,7 @@ import com.jfoenix.controls.JFXTabPane;
 import java.awt.Rectangle;
 import java.io.*;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -71,6 +72,7 @@ import org.scijava.ui.UIService;
 
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 
+import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
 import de.mpg.biochem.mars.fx.bdv.fx.image.ImageSection;
 import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.event.DashboardChangedEvent;
@@ -436,6 +438,10 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			.setSectionFactory(this::createImageSections);
 		if (moleculesTab.getImagePane() != null) moleculesTab.getImagePane()
 			.setSectionFactory(this::createImageSections);
+		for (MarsImagePane pane : Arrays.asList(imageMetadataTab.getImagePane(),
+			moleculesTab.getImagePane()))
+			if (pane != null && moleculesTab.getImagePane() != null) pane
+				.setMoleculeOpener(uid -> openMolecule(pane, uid));
 
 		commentsTab = new CommentsTab(context);
 		tabSet.add(commentsTab);
@@ -491,6 +497,21 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 					}
 				}
 			});
+	}
+
+	/**
+	 * Opens a molecule clicked in an Image tab in that of the molecules, with
+	 * the zoom, position and timepoint shown.
+	 */
+	private void openMolecule(final MarsImagePane clicked, final String uid) {
+		if (archiveLocked.get()) return;
+		final MarsViewerFX.View view = clicked.getViewer().getView();
+		if (!moleculesTab.openImage(uid)) return;
+		tabsContainer.getSelectionModel().select(moleculesTab.getTab());
+		// The size of the image decides how the view fits.
+		tabsContainer.applyCss();
+		tabsContainer.layout();
+		moleculesTab.getImagePane().continueFrom(clicked, view);
 	}
 
 	protected void updateAccelerators() {

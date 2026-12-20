@@ -28,6 +28,7 @@
  */
 package de.mpg.biochem.mars.fx.bdv.fx.image;
 
+import java.awt.geom.Path2D;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
@@ -118,5 +119,63 @@ class ObjectSection extends MoleculeOverlaySection<Map<Integer, PeakShape>> {
 			n++;
 		}
 		if (visible) gc.strokePolygon(xs, ys, n);
+	}
+
+	/**
+	 * Objects can be clicked anywhere inside. The size is used as the distance,
+	 * so that the smallest of several is clicked.
+	 */
+	@Override
+	protected double distance(final ViewPosition view,
+		final Map<Integer, PeakShape> shapes, final double x, final double y)
+	{
+		final PeakShape shape = shapes.get(view.timepoint);
+		if (shape == null) return Double.POSITIVE_INFINITY;
+		final Path2D.Double outline = new Path2D.Double(Path2D.WIND_EVEN_ODD);
+		double area = 0, firstX = Double.NaN, firstY = Double.NaN;
+		double lastX = Double.NaN, lastY = Double.NaN;
+		for (int i = 0; i < shape.x.length; i++) {
+			if (Double.isNaN(shape.x[i]) || Double.isNaN(shape.y[i])) continue;
+			final double px = view.x(shape.x[i], shape.y[i]);
+			final double py = view.y(shape.x[i], shape.y[i]);
+			if (Double.isNaN(firstX)) {
+				firstX = px;
+				firstY = py;
+				outline.moveTo(px, py);
+			}
+			else {
+				outline.lineTo(px, py);
+				// Twice that of the triangle with the first point.
+				area += (lastX - firstX) * (py - firstY) - (px - firstX) * (lastY -
+					firstY);
+			}
+			lastX = px;
+			lastY = py;
+		}
+		if (Double.isNaN(firstX)) return Double.POSITIVE_INFINITY;
+		outline.closePath();
+		final double size = Math.sqrt(Math.abs(area) / 2);
+		return outline.contains(x, y) || distanceToPolyline(view, shape.x, shape.y,
+			x, y) <= CLICK_TOLERANCE ? size : Double.POSITIVE_INFINITY;
+	}
+
+	/** To the right of the outline. */
+	@Override
+	protected Map<Integer, double[]> getLabelPositions(final Molecule molecule) {
+		final Map<Integer, double[]> positions = new HashMap<>();
+		final Map<Integer, PeakShape> shapes = describer().apply(molecule);
+		if (shapes != null) shapes.forEach((t, shape) -> {
+			double right = Double.NEGATIVE_INFINITY;
+			double top = Double.POSITIVE_INFINITY, bottom = Double.NEGATIVE_INFINITY;
+			for (int i = 0; i < shape.x.length; i++) {
+				if (Double.isNaN(shape.x[i]) || Double.isNaN(shape.y[i])) continue;
+				right = Math.max(right, shape.x[i]);
+				top = Math.min(top, shape.y[i]);
+				bottom = Math.max(bottom, shape.y[i]);
+			}
+			if (top <= bottom) positions.put(t, new double[] { right, (top + bottom) /
+				2 });
+		});
+		return positions;
 	}
 }

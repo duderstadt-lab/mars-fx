@@ -552,6 +552,20 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 	}
 	
 	@Override
+	public boolean openImage(String UID) {
+		if (!(moleculeCenterPane instanceof AbstractMoleculeCenterPane))
+			return false;
+		if (sortedData.stream().noneMatch(row -> row.getUID().equals(UID))) {
+			if (moleculeRowList.stream().noneMatch(row -> row.getUID().equals(UID)))
+				return false;
+			filterField.clear();
+		}
+		setSelectedMolecule(UID);
+		((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane).showImageTab();
+		return molecule != null && molecule.getUID().equals(UID);
+	}
+
+	@Override
 	public void setSelectedMolecule(Molecule molecule) {
 		setSelectedMolecule(molecule.getUID());
 	}

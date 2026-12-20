@@ -59,6 +59,16 @@ public interface MoleculesTab<C extends MoleculeSubPane, O extends MoleculeSubPa
 	/** Show the dialog for generating kymographs or montages for many molecules. */
 	public default void showGenerateFiguresDialog() {}
 
+	/**
+	 * Selects a molecule and opens its Image tab. Clears the search if it hides
+	 * the molecule.
+	 *
+	 * @return false if there is no such molecule.
+	 */
+	public default boolean openImage(String UID) {
+		return false;
+	}
+
 	/** The content of the Image tab, or null if there is none. */
 	public default MarsImagePane getImagePane() {
 		return null;
