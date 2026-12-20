@@ -117,7 +117,7 @@ import javafx.util.StringConverter;
  * </pre>
  *
  * <p>Steps: 1. Datasets (a checkable container → dataset tree; checking a
- * container checks all its datasets), 2. BDV Sources (sources per dataset,
+ * container checks all its datasets), 2. Sources (sources per dataset,
  * with per-channel autofill and copying to other datasets), 3. Archive Type,
  * 4. Destination (folder + name, defaulting to the explorer's current bucket
  * or local folder, or to the containers' shared subfolder).
@@ -318,7 +318,7 @@ public class NewArchiveWizard extends Dialog<Void> {
     private static final PseudoClass DONE = PseudoClass.getPseudoClass("done");
 
     private static final String[] STEP_NAMES = {
-            "Datasets", "BDV Sources", "Archive Type", "Destination" };
+            "Datasets", "Sources", "Archive Type", "Destination" };
 
     // Explorer context
     private final boolean localSource;
@@ -925,8 +925,8 @@ public class NewArchiveWizard extends Dialog<Void> {
         bodySplit.setDividerPositions(PREFS.getDouble(PREF_DIV_DATASETS, 0.27));
         VBox.setVgrow(bodySplit, Priority.ALWAYS);
 
-        return page("BDV Sources",
-                "Select a dataset and add its BigDataViewer sources, usually one per "
+        return page("Sources",
+                "Select a dataset and add its sources, usually one per "
                         + "channel. Sources point at the dataset with the next unused "
                         + "channel; use Apply to copy them to the other datasets.",
                 bodySplit);
@@ -1246,7 +1246,7 @@ public class NewArchiveWizard extends Dialog<Void> {
         String text = "Creates a "
                 + (archiveType == null ? "Molecule Archive" : archiveType.archiveClassName)
                 + " with " + records.size() + " metadata record(s), one per dataset, and "
-                + sourceCount + " BDV source(s).";
+                + sourceCount + " source(s).";
         if (withoutSources > 0) text += " " + withoutSources + " record(s) have no sources.";
         summaryLabel.setText(text);
         updateButtons();

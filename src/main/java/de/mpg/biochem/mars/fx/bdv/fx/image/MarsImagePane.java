@@ -249,7 +249,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 		final Collection<MarsBdvSource> recordSources = metadata.getBdvSources();
 		if (recordSources == null || recordSources.isEmpty()) {
 			showNothing(
-				"No Bdv sources for this record.\nAdd them in the Bdv Sources tab.");
+				"No sources for this record.\nAdd them in the Sources tab.");
 			metaUID = metadata.getUID();
 			// They may be added while this message is shown.
 			checkRecord = true;
@@ -307,7 +307,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView {
 				e.printStackTrace();
 				Platform.runLater(() -> {
 					if (generation != loadGeneration.get()) return;
-					showNothing("Could not show the Bdv sources:\n" + (e
+					showNothing("Could not show the sources:\n" + (e
 						.getMessage() != null ? e.getMessage() : e.toString()));
 					// Try again the next time the record is selected.
 					checkRecord = true;

@@ -101,7 +101,7 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		tabPane.setTabClosingPolicy(TabClosingPolicy.UNAVAILABLE);
 
 		BdvTab = new Tab();
-		BdvTab.setText("Bdv Sources");
+		BdvTab.setText("Sources");
 		bdvViewTable = new BdvViewTable();
 		BdvTab.setContent(bdvViewTable.getNode());
 		tabPane.getTabs().add(BdvTab);
