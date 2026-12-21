@@ -29,6 +29,7 @@
 
 package de.mpg.biochem.mars.fx.molecule;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import static java.util.stream.Collectors.toList;
 
 import com.fasterxml.jackson.core.JsonFactory;
@@ -431,7 +432,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		moleculesTab = createMoleculesTab(context);
 		tabSet.add(moleculesTab);
 		if (moleculesTab.getImagePane() != null && imageMetadataTab
-			.getImagePane() != null) moleculesTab.getImagePane().shareSourceSettings(
+			.getImagePane() != null) moleculesTab.getImagePane().shareSettings(
 				imageMetadataTab.getImagePane());
 
 		if (imageMetadataTab.getImagePane() != null) imageMetadataTab.getImagePane()
@@ -582,11 +583,8 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		Action darkThemeAction = new Action("Dark theme", null, null,
 				e -> MarsThemeManager.setDarkTheme(true));
 
-		// Comment this out for now since it doesn't clear the settings before
-		// loading the new ones and
-		// I have to check on BDV...
-		// Action importRoverSettingsAction = new Action("Import Rover Settings...",
-		// null, null, e -> importRoverSettings());
+		Action importRoverSettingsAction = new Action("Import Rover Settings...",
+			null, null, e -> importRoverSettings());
 		Action fileCloseAction = new Action("Close", null, null,
 			e -> confirmAndClose(() -> {
 				SwingUtilities.invokeLater(() -> {
@@ -598,9 +596,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		fileMenu = ActionUtils.createMenu("File", fileSaveAction,
 			fileSaveCopyAction, fileSaveJsonCopyAction, fileSaveVirtualStoreAction,
 			fileSaveJsonVirtualStoreAction, fileSaveActionCloudStorageAction,
-			// null,
-			// importRoverSettingsAction,
-			null, lightThemeAction, darkThemeAction, null, fileCloseAction);
+			null, importRoverSettingsAction, null, lightThemeAction, darkThemeAction, null, fileCloseAction);
 
 		// Build tools menu
 		Action deleteMoleculesAction = new Action("Delete Molecules", null, null,
@@ -1194,6 +1190,13 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		});
 	}
 
+	/** One of the Image tabs, which share their settings, or null. */
+	private MarsImagePane getSettingsImagePane() {
+		if (imageMetadataTab != null && imageMetadataTab.getImagePane() != null)
+			return imageMetadataTab.getImagePane();
+		return moleculesTab != null ? moleculesTab.getImagePane() : null;
+	}
+
 	private void importRoverSettings() {
 		FileChooser fileChooser = new FileChooser();
 
@@ -1206,19 +1209,57 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 
 		if (stateFile == null || !stateFile.exists()) return;
 
-		runTask(() -> {
-			try {
-				InputStream inputStream = new BufferedInputStream(new FileInputStream(
-					stateFile));
-				JsonParser jParser = jfactory.createParser(inputStream);
-				fromJSON(jParser);
-				jParser.close();
-				inputStream.close();
+		importRoverSettings(stateFile);
+	}
+
+	/**
+	 * Uses the settings of a rover file, for example of another archive: its
+	 * dashboard widgets and plots replace those shown, and the Image tabs use its
+	 * Image settings. The size and position of the window, and the search and
+	 * selection of the tabs, are kept.
+	 *
+	 * @param file the rover file.
+	 * @return false if it could not be read.
+	 */
+	public boolean importRoverSettings(final File file) {
+		try {
+			final JsonNode root = new ObjectMapper().readTree(file);
+			if (!(root instanceof ObjectNode)) throw new IOException(
+				"It has no settings.");
+			final JsonNode imageSettings = MarsImagePane.findSettings(root);
+			final ObjectNode settings = (ObjectNode) root;
+			settings.remove(Arrays.asList("window", "Window",
+				MarsImagePane.SETTINGS_FIELD));
+			for (String tab : new String[] { "metadataTab", "MetadataTab",
+				"moleculesTab", "MoleculesTab" })
+			{
+				if (!(settings.get(tab) instanceof ObjectNode)) continue;
+				final ObjectNode tabSettings = (ObjectNode) settings.get(tab);
+				tabSettings.remove(Arrays.asList("searchField", "SearchField",
+					"marsMetadataSelectionUID", "MarsMetadataSelectionUID",
+					"moleculeSelectionUID", "MoleculeSelectionUID"));
+				// Used below, as the Image settings.
+				if (tabSettings.path("centerPane").path(
+					"imageViewer") instanceof ObjectNode) ((ObjectNode) tabSettings
+						.path("centerPane").path("imageViewer")).remove(Arrays.asList(
+							"sources", "sections"));
 			}
-			catch (IOException e) {
-				e.printStackTrace();
-			}
-		}, "Loading Rover Settings...");
+			final JsonParser jParser = settings.traverse();
+			fromJSON(jParser);
+			jParser.close();
+
+			final MarsImagePane pane = getSettingsImagePane();
+			if (pane != null && imageSettings != null) pane.applySettings(
+				imageSettings);
+			return true;
+		}
+		catch (IOException | RuntimeException e) {
+			e.printStackTrace();
+			new RoverErrorDialog(getNode().getScene().getWindow(),
+				"The settings of " + file.getName() + " could not be imported. " +
+					(e.getMessage() == null ? "" : e.getMessage())).show();
+			return false;
+		}
 	}
 
 	public Node getNode() {
@@ -1511,6 +1552,18 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			}, jParser -> {
 				moleculeArchiveTab.fromJSON(jParser);
 			});
+
+		// Shared by the Image tabs.
+		setJsonField(MarsImagePane.SETTINGS_FIELD, jGenerator -> {
+			final MarsImagePane pane = getSettingsImagePane();
+			if (pane == null) return;
+			jGenerator.writeFieldName(MarsImagePane.SETTINGS_FIELD);
+			pane.settingsToJSON(jGenerator);
+		}, jParser -> {
+			final MarsImagePane pane = getSettingsImagePane();
+			if (pane != null) pane.settingsFromJSON(jParser);
+			else jParser.skipChildren();
+		});
 
 		// Settings of the BigDataViewer windows of earlier versions. They are not
 		// used anymore, but kept when the archive is saved.

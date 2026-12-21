@@ -126,6 +126,7 @@ public class MarsViewerSidePanel extends BorderPane {
 	private final ToggleButton linearButton = new ToggleButton("Linear");
 	private final ToggleButton bicubicButton = new ToggleButton("Bicubic");
 	private final Spinner<Integer> timeSpinner = new Spinner<>();
+	private CheckBox physicalPixels, renderStats;
 	private final SpinnerValueFactory.IntegerSpinnerValueFactory timeFactory =
 		new SpinnerValueFactory.IntegerSpinnerValueFactory(0, 0, 0);
 	private boolean syncingDisplay = false;
@@ -153,7 +154,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		viewer.state().changeListeners().add(this::viewerStateChanged);
 		viewer.getConverterSetups().listeners().add(
 			setup -> Platform.runLater(() -> setupChanged(setup)));
-		viewer.addInterpolationListener(() -> Platform.runLater(
+		viewer.addDisplayListener(() -> Platform.runLater(
 			this::updateDisplayControls));
 		viewer.addSliderBoundsListener(setup -> Platform.runLater(
 			() -> setupChanged(setup)));
@@ -685,14 +686,14 @@ public class MarsViewerSidePanel extends BorderPane {
 			"Set the contrast range of every source from its own histogram (0.1% saturated at each end)"));
 		autoAll.setOnAction(e -> viewer.autoContrastAll());
 
-		final CheckBox physicalPixels = new CheckBox("Render at screen resolution");
+		physicalPixels = new CheckBox("Render at screen resolution");
 		physicalPixels.setTooltip(new Tooltip(
 			"On HiDPI screens, render every physical pixel. Sharper, but about four times slower."));
 		physicalPixels.setSelected(viewer.isRenderAtPhysicalPixels());
 		physicalPixels.selectedProperty().addListener((ob, o, n) -> viewer
 			.setRenderAtPhysicalPixels(n));
 
-		final CheckBox renderStats = new CheckBox("Show render timing");
+		renderStats = new CheckBox("Show render timing");
 		renderStats.setSelected(viewer.isShowRenderStats());
 		renderStats.selectedProperty().addListener((ob, o, n) -> viewer
 			.setShowRenderStats(n));
@@ -723,6 +724,11 @@ public class MarsViewerSidePanel extends BorderPane {
 					.setSelected(true);
 			timeFactory.setMax(Math.max(0, viewer.state().getNumTimepoints() - 1));
 			timeFactory.setValue(viewer.state().getCurrentTimepoint());
+			// Not yet made the first time.
+			if (physicalPixels != null) physicalPixels.setSelected(viewer
+				.isRenderAtPhysicalPixels());
+			if (renderStats != null) renderStats.setSelected(viewer
+				.isShowRenderStats());
 		}
 		finally {
 			syncingDisplay = false;

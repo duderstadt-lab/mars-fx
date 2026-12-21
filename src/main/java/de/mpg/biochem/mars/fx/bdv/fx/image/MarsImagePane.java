@@ -28,6 +28,7 @@
  */
 package de.mpg.biochem.mars.fx.bdv.fx.image;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -47,13 +48,13 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import net.imglib2.Interval;
-
-import org.scijava.Context;
-
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import net.imglib2.Interval;
+import org.scijava.Context;
 
 import bdv.tools.brightness.ConverterSetup;
 import bdv.util.Bounds;
@@ -64,10 +65,14 @@ import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.bdv.SourceDisplaySettings;
-import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
+import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.InterpolationMode;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.View;
+import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFXPane;
 import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay.ViewPosition;
+import de.mpg.biochem.mars.fx.dialogs.CommandHost;
+import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
+import de.mpg.biochem.mars.fx.dialogs.RoverErrorDialog;
 import de.mpg.biochem.mars.metadata.MarsBdvSource;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.DnaMoleculeArchive;
@@ -77,16 +82,16 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
 import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
 import de.mpg.biochem.mars.molecule.SingleMoleculeArchive;
 import de.mpg.biochem.mars.object.ObjectArchive;
-import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
-import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableBooleanValue;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.ToggleButton;
-import javafx.beans.property.ReadOnlyBooleanProperty;
-import javafx.beans.property.ReadOnlyBooleanWrapper;
+import javafx.scene.input.Dragboard;
+import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
@@ -104,6 +109,12 @@ import javafx.scene.paint.Color;
 public class MarsImagePane extends BorderPane implements MarsBdvView,
 	CommandHost
 {
+
+	// Title of the display options in the shared settings.
+	private static final String DISPLAY = "Display";
+
+	/** Name of the field of the rover file with the shared settings. */
+	public static final String SETTINGS_FIELD = "imageSettings";
 
 	/** Initial color of overlays. */
 	public static final Color OVERLAY_COLOR = Color.rgb(255, 204, 0);
@@ -150,8 +161,14 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	private boolean sidePanelVisible = true;
 	private SourceSettings sourceSettings = new SourceSettings();
 	private boolean applyingSourceSettings = false;
-	private final Map<String, Map<String, String>> sectionSettings =
-		new LinkedHashMap<>();
+	private SharedSettings settings = new SharedSettings();
+	// The display options when they were last changed or restored.
+	private Map<String, String> lastDisplay;
+	// Before any stored settings were used.
+	private Map<String, String> defaultDisplay;
+	private final Map<String, Map<String, String>> sectionDefaults =
+		new HashMap<>();
+	private boolean applyingDisplay = false;
 
 	/**
 	 * @param context the context, for the commands.
@@ -161,19 +178,36 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		this.context = context;
 		this.moleculeView = moleculeView;
 		sourceSettings.addListener(this::sourceSettingsChanged);
+		settings.addListener(this::settingsChanged);
+		settings.addResetListener(this::settingsReset);
+		setOnDragOver(e -> {
+			if (getRoverFile(e.getDragboard()) != null) e.acceptTransferModes(
+				TransferMode.COPY);
+			e.consume();
+		});
+		setOnDragDropped(e -> {
+			final File file = getRoverFile(e.getDragboard());
+			e.setDropCompleted(file != null && importSettings(file));
+			e.consume();
+		});
 		loaded.addListener((ob, o, n) -> {
 			if (viewer != null) viewer.setCommandOverlaysVisible(n);
 		});
 	}
 
 	/**
-	 * Uses the source settings (color, LUT, display range and visibility) of
-	 * another pane from now on, so a change in one is shown in both. Must be
+	 * Uses the settings of another pane from now on: those of the sources
+	 * (color, LUT, display range, visibility and processing), of the sections and
+	 * the display options. A change in one is made in both. Only the view, the
+	 * tools and the side panel are separate. Must be
 	 * called before anything is shown.
 	 */
-	public void shareSourceSettings(final MarsImagePane other) {
+	public void shareSettings(final MarsImagePane other) {
 		sourceSettings = other.sourceSettings;
 		sourceSettings.addListener(this::sourceSettingsChanged);
+		settings = other.settings;
+		settings.addListener(this::settingsChanged);
+		settings.addResetListener(this::settingsReset);
 	}
 
 	/**
@@ -496,6 +530,12 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			visible) -> sidePanelVisible = visible);
 		viewer = viewerPane.getViewer();
 		viewer.setShowRenderStats(false);
+		defaultDisplay = getDisplay();
+		applyDisplay(settings.get(DISPLAY));
+		viewer.addDisplayListener(() -> {
+			if (Platform.isFxApplicationThread()) displayEdited();
+			else Platform.runLater(this::displayEdited);
+		});
 		viewer.setTitle(moleculeView ? "Molecule View" : "Image View");
 		viewer.setRendering(rendering);
 		viewer.setClickFinder(this::findClick);
@@ -519,7 +559,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		sections.add(locationSection);
 		sections.add(new ToolsSection(this, new ArrayList<>(sections)));
 		for (ImageSection section : sections) {
-			section.setSettings(sectionSettings.get(section.getTitle()));
+			sectionDefaults.put(section.getTitle(), section.getSettings());
+			section.setSettings(settings.get(section.getTitle()));
 			section.install();
 			viewerPane.getSidePanel().addSection(section.getTitle(), section
 				.getNode());
@@ -530,7 +571,6 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		loadGeneration.incrementAndGet();
 		loaded.set(false);
 		nextView = null;
-		captureSectionSettings();
 		sections.forEach(ImageSection::dispose);
 		sections.clear();
 		tools.clear();
@@ -812,22 +852,198 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		}
 	}
 
-	private void captureSectionSettings() {
-		for (ImageSection section : sections)
-			sectionSettings.put(section.getTitle(), section.getSettings());
+	/** Called by a section when the user changed its settings. */
+	void sectionEdited(final String title, final Map<String, String> changed) {
+		settings.put(this, title, changed);
 	}
 
-	/** Writes the settings as a JSON object. */
+	/** Makes changes made in the other Image tab here too. */
+	private void settingsChanged(final Object source, final String title,
+		final Map<String, String> changed)
+	{
+		if (source == this) return;
+		if (DISPLAY.equals(title)) applyDisplay(changed);
+		else for (ImageSection section : sections)
+			if (section.getTitle().equals(title)) section.setSettings(changed);
+	}
+
+	/** Uses the defaults for all settings that are not stored. */
+	private void settingsReset() {
+		for (ImageSection section : sections) {
+			final Map<String, String> values = new LinkedHashMap<>(sectionDefaults
+				.getOrDefault(section.getTitle(), Collections.emptyMap()));
+			final Map<String, String> stored = settings.get(section.getTitle());
+			if (stored != null) values.putAll(stored);
+			section.setSettings(values);
+		}
+		if (defaultDisplay != null) {
+			final Map<String, String> display = new LinkedHashMap<>(defaultDisplay);
+			final Map<String, String> stored = settings.get(DISPLAY);
+			if (stored != null) display.putAll(stored);
+			applyDisplay(display);
+		}
+	}
+
+	private static File getRoverFile(final Dragboard dragboard) {
+		return dragboard.hasFiles() && dragboard.getFiles().size() == 1 &&
+			dragboard.getFiles().get(0).getName().endsWith(".rover") ? dragboard
+				.getFiles().get(0) : null;
+	}
+
+	/**
+	 * Uses the Image settings of a rover file: those of the sources in it, by
+	 * name, and of the sections and display options, which are the defaults if
+	 * they are not in it. The view is kept.
+	 *
+	 * @return false if the file has no Image settings.
+	 */
+	public boolean importSettings(final File file) {
+		final JsonNode node;
+		try {
+			node = findSettings(new ObjectMapper().readTree(file));
+			if (node == null) {
+				showImportError(file, "It has no settings of the Image tabs.");
+				return false;
+			}
+			applySettings(node);
+		}
+		catch (IOException | RuntimeException e) {
+			showImportError(file, e.getMessage());
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Uses Image settings found by {@link #findSettings}: those of the sources in
+	 * them, by name, and of the sections and display options, which are the
+	 * defaults if they are not in them.
+	 */
+	public void applySettings(final JsonNode node) throws IOException {
+		final List<SourceDisplaySettings> sources = new ArrayList<>();
+		final Map<String, Map<String, String>> sectionValues =
+			new LinkedHashMap<>();
+		{
+			if (node.has("sources")) {
+				final JsonParser parser = node.get("sources").traverse();
+				parser.nextToken();
+				while (parser.nextToken() != JsonToken.END_ARRAY)
+					sources.add(new SourceDisplaySettings(parser));
+			}
+			if (node.has("sections")) node.get("sections").fields().forEachRemaining(
+				section -> {
+					final Map<String, String> values = new LinkedHashMap<>();
+					section.getValue().fields().forEachRemaining(value -> values.put(
+						value.getKey(), value.getValue().asText()));
+					sectionValues.put(section.getKey(), values);
+				});
+		}
+		settings.replaceAll(sectionValues);
+		if (!sources.isEmpty()) sourceSettings.edit(sources);
+	}
+
+	/** The Image settings in a rover file, also from earlier versions. */
+	public static JsonNode findSettings(final JsonNode root) {
+		if (root == null) return null;
+		if (root.has(SETTINGS_FIELD)) return root.get(SETTINGS_FIELD);
+		for (String tab : new String[] { "metadataTab", "moleculesTab" }) {
+			final JsonNode viewer = root.path(tab).path("centerPane").path(
+				"imageViewer");
+			if (viewer.has("sources") || viewer.has("sections")) return viewer;
+		}
+		return null;
+	}
+
+	private void showImportError(final File file, final String message) {
+		if (getScene() == null) return;
+		new RoverErrorDialog(getScene().getWindow(), "The Image settings of " +
+			file.getName() + " could not be loaded. " + (message == null ? ""
+				: message)).show();
+	}
+
+	private Map<String, String> getDisplay() {
+		final Map<String, String> display = new LinkedHashMap<>();
+		display.put("interpolation", viewer.getInterpolationMode().name());
+		display.put("screenResolution", String.valueOf(viewer
+			.isRenderAtPhysicalPixels()));
+		display.put("renderTiming", String.valueOf(viewer.isShowRenderStats()));
+		return display;
+	}
+
+	private void displayEdited() {
+		if (viewer == null || applyingDisplay) return;
+		final Map<String, String> now = getDisplay();
+		final Map<String, String> changed = new LinkedHashMap<>();
+		now.forEach((name, value) -> {
+			if (lastDisplay == null || !value.equals(lastDisplay.get(name))) changed
+				.put(name, value);
+		});
+		lastDisplay = now;
+		settings.put(this, DISPLAY, changed);
+	}
+
+	private void applyDisplay(final Map<String, String> display) {
+		if (viewer == null || display == null) return;
+		applyingDisplay = true;
+		try {
+			final String mode = display.get("interpolation");
+			for (InterpolationMode m : InterpolationMode.values())
+				if (m.name().equals(mode)) viewer.setInterpolationMode(m);
+			final String screen = display.get("screenResolution");
+			if (screen != null) viewer.setRenderAtPhysicalPixels(Boolean
+				.parseBoolean(screen));
+			final String timing = display.get("renderTiming");
+			if (timing != null) viewer.setShowRenderStats(Boolean.parseBoolean(
+				timing));
+		}
+		finally {
+			applyingDisplay = false;
+		}
+		lastDisplay = getDisplay();
+	}
+
+	/**
+	 * Writes the settings of this tab as a JSON object: whether the side panel is
+	 * shown. Those shared by the Image tabs are written by
+	 * {@link #settingsToJSON}.
+	 */
 	public void toJSON(final JsonGenerator jGenerator) throws IOException {
-		captureSectionSettings();
 		jGenerator.writeStartObject();
 		jGenerator.writeBooleanField("sidePanel", sidePanelVisible);
+		jGenerator.writeEndObject();
+	}
+
+	/**
+	 * Restores the settings written by {@link #toJSON}, and by earlier versions,
+	 * which wrote the shared settings there too.
+	 */
+	public void fromJSON(final JsonParser jParser) throws IOException {
+		while (jParser.nextToken() != JsonToken.END_OBJECT) {
+			final String field = jParser.getCurrentName();
+			jParser.nextToken();
+			if ("sidePanel".equals(field)) {
+				sidePanelVisible = jParser.getBooleanValue();
+				if (viewerPane != null) viewerPane.setSidePanelVisible(
+					sidePanelVisible);
+			}
+			else if (!readSetting(field, jParser)) jParser.skipChildren();
+		}
+	}
+
+	/**
+	 * Writes the settings shared by the Image tabs of the window as a JSON
+	 * object: those of the sources, the sections and the display options.
+	 */
+	public void settingsToJSON(final JsonGenerator jGenerator)
+		throws IOException
+	{
+		jGenerator.writeStartObject();
 		jGenerator.writeArrayFieldStart("sources");
 		for (SourceDisplaySettings settings : sourceSettings.getAll())
 			settings.toJSON(jGenerator);
 		jGenerator.writeEndArray();
 		jGenerator.writeObjectFieldStart("sections");
-		for (Map.Entry<String, Map<String, String>> section : sectionSettings
+		for (Map.Entry<String, Map<String, String>> section : settings.getAll()
 			.entrySet())
 		{
 			jGenerator.writeObjectFieldStart(section.getKey());
@@ -839,39 +1055,41 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		jGenerator.writeEndObject();
 	}
 
-	/** Restores the settings written by {@link #toJSON}. */
-	public void fromJSON(final JsonParser jParser) throws IOException {
+	/** Restores the settings written by {@link #settingsToJSON}. */
+	public void settingsFromJSON(final JsonParser jParser) throws IOException {
 		while (jParser.nextToken() != JsonToken.END_OBJECT) {
 			final String field = jParser.getCurrentName();
 			jParser.nextToken();
-			if ("sidePanel".equals(field)) {
-				sidePanelVisible = jParser.getBooleanValue();
-				if (viewerPane != null) viewerPane.setSidePanelVisible(
-					sidePanelVisible);
-			}
-			else if ("sources".equals(field)) {
-				final List<SourceDisplaySettings> restored = new ArrayList<>();
-				while (jParser.nextToken() != JsonToken.END_ARRAY)
-					restored.add(new SourceDisplaySettings(jParser));
-				sourceSettings.putAll(restored);
-			}
-			else if ("sections".equals(field)) {
-				while (jParser.nextToken() != JsonToken.END_OBJECT) {
-					final String title = jParser.getCurrentName();
-					final Map<String, String> settings = new LinkedHashMap<>();
-					jParser.nextToken();
-					while (jParser.nextToken() != JsonToken.END_OBJECT) {
-						final String name = jParser.getCurrentName();
-						jParser.nextToken();
-						settings.put(name, jParser.getText());
-					}
-					sectionSettings.put(title, settings);
-				}
-				for (ImageSection section : sections)
-					section.setSettings(sectionSettings.get(section.getTitle()));
-			}
-			else jParser.skipChildren();
+			if (!readSetting(field, jParser)) jParser.skipChildren();
 		}
+	}
+
+	private boolean readSetting(final String field, final JsonParser jParser)
+		throws IOException
+	{
+		if ("sources".equals(field)) {
+			final List<SourceDisplaySettings> restored = new ArrayList<>();
+			while (jParser.nextToken() != JsonToken.END_ARRAY)
+				restored.add(new SourceDisplaySettings(jParser));
+			sourceSettings.putAll(restored);
+			return true;
+		}
+		if (!"sections".equals(field)) return false;
+		while (jParser.nextToken() != JsonToken.END_OBJECT) {
+			final String title = jParser.getCurrentName();
+			final Map<String, String> values = new LinkedHashMap<>();
+			jParser.nextToken();
+			while (jParser.nextToken() != JsonToken.END_OBJECT) {
+				final String name = jParser.getCurrentName();
+				jParser.nextToken();
+				values.put(name, jParser.getText());
+			}
+			settings.put(this, title, values);
+		}
+		for (ImageSection section : sections)
+			section.setSettings(settings.get(section.getTitle()));
+		applyDisplay(settings.get(DISPLAY));
+		return true;
 	}
 
 	// ---------------------------------------------------------------------

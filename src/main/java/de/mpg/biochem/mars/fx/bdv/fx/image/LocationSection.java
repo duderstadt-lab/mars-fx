@@ -55,6 +55,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Text;
 
@@ -163,6 +164,9 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		row(grid, "Y", yColumn);
 		grid.addRow(grid.getRowCount(), show, track);
 		if (perMolecule) wideRow(grid, all);
+		// Not as wide as the longest LUT name, so the color button fits.
+		colors.setPrefWidth(80);
+		color.setMinWidth(Region.USE_PREF_SIZE);
 		HBox.setHgrow(colors, Priority.ALWAYS);
 		final HBox colorBox = new HBox(6, colors, color);
 		colorBox.setAlignment(Pos.CENTER_LEFT);

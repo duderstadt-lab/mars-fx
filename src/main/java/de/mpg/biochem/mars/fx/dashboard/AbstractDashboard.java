@@ -263,6 +263,14 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 		getNode().fireEvent(new DashboardChangedEvent());
 	}
 
+	/** Stops and removes all widgets, before those of a rover file are added. */
+	public void removeAllWidgets() {
+		widgets.stream().filter(widget -> widget.isRunning()).forEach(
+			widget -> stopWidget(widget));
+		widgets.clear();
+		widgetPane.getChildren().clear();
+	}
+
 	public void removeWidget(W widget) {
 		widgets.remove(widget);
 		widgetPane.getChildren().remove(widget.getNode());
@@ -325,6 +333,7 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 			}
 			jGenerator.writeEndArray();
 		}, jParser -> {
+			removeAllWidgets();
 			while (jParser.nextToken() != JsonToken.END_ARRAY) {
 				while (jParser.nextToken() != JsonToken.END_OBJECT) {
 					W widget = null;
@@ -354,6 +363,7 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 		 */
 
 		setJsonField("Widgets", null, jParser -> {
+			removeAllWidgets();
 			while (jParser.nextToken() != JsonToken.END_ARRAY) {
 				while (jParser.nextToken() != JsonToken.END_OBJECT) {
 					W widget = null;

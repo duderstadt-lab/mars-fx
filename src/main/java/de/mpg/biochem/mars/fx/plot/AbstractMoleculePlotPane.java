@@ -156,6 +156,21 @@ public abstract class AbstractMoleculePlotPane<M extends Molecule, S extends Sub
 		return archive;
 	}
 
+	/**
+	 * Leaves one sub plot without series, before those of a rover file are
+	 * added.
+	 */
+	protected void clearSubPlots() {
+		while (charts.size() > 1)
+			removeChart();
+		for (SubPlot subPlot : charts) {
+			subPlot.getDatasetOptionsPane().getPlotSeriesList().clear();
+			subPlot.getDatasetOptionsPane().setTitle("");
+			subPlot.getDatasetOptionsPane().setXAxisName("");
+			subPlot.getDatasetOptionsPane().setYAxisName("");
+		}
+	}
+
 	@Override
 	protected void createIOMaps() {
 
@@ -163,6 +178,7 @@ public abstract class AbstractMoleculePlotPane<M extends Molecule, S extends Sub
 			jGenerator.writeNumberField("numberSubPlots", charts.size());
 		}, jParser -> {
 			int numberSubPlots = jParser.getNumberValue().intValue();
+			clearSubPlots();
 			int subPlotIndex = 1;
 			while (subPlotIndex < numberSubPlots) {
 				addChart();
@@ -251,6 +267,7 @@ public abstract class AbstractMoleculePlotPane<M extends Molecule, S extends Sub
 
 		setJsonField("NumberSubPlots", null, jParser -> {
 			int numberSubPlots = jParser.getNumberValue().intValue();
+			clearSubPlots();
 			int subPlotIndex = 1;
 			while (subPlotIndex < numberSubPlots) {
 				addChart();

@@ -216,7 +216,7 @@ public class MarsViewerFX extends BorderPane {
 
 	// Used in place of linear interpolation, see BicubicSource.
 	private volatile boolean bicubic = false;
-	private final List<Runnable> interpolationListeners =
+	private final List<Runnable> displayListeners =
 		new CopyOnWriteArrayList<>();
 
 	private volatile boolean rendering = true;
@@ -765,8 +765,10 @@ public class MarsViewerFX extends BorderPane {
 	 * times the pixels on a 2x display) instead of logical pixels (default).
 	 */
 	public void setRenderAtPhysicalPixels(final boolean physical) {
+		if (physical == renderAtPhysicalPixels) return;
 		this.renderAtPhysicalPixels = physical;
 		canvasResized();
+		displayListeners.forEach(Runnable::run);
 	}
 
 	public boolean isRenderAtPhysicalPixels() {
@@ -775,8 +777,10 @@ public class MarsViewerFX extends BorderPane {
 
 	/** Shows or hides the render timing readout in the top left corner. */
 	public void setShowRenderStats(final boolean show) {
+		if (show == statsLabel.isVisible()) return;
 		statsLabel.setVisible(show);
 		updateStatsLabel();
+		displayListeners.forEach(Runnable::run);
 	}
 
 	private void updateStatsLabel() {
@@ -1357,13 +1361,16 @@ public class MarsViewerFX extends BorderPane {
 		state.setInterpolation(mode == InterpolationMode.NONE
 			? Interpolation.NEARESTNEIGHBOR : Interpolation.NLINEAR);
 		// Switching between linear and bicubic doesn't change the viewer state.
-		interpolationListeners.forEach(Runnable::run);
+		displayListeners.forEach(Runnable::run);
 		requestRepaint();
 	}
 
-	/** Adds a listener that is called when the interpolation mode is set. */
-	public void addInterpolationListener(final Runnable listener) {
-		interpolationListeners.add(listener);
+	/**
+	 * Adds a listener that is called when the interpolation mode, rendering at
+	 * screen resolution or the render timing is changed.
+	 */
+	public void addDisplayListener(final Runnable listener) {
+		displayListeners.add(listener);
 	}
 
 	/** Switches to the next interpolation: none, linear, bicubic. */

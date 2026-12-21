@@ -74,6 +74,8 @@ public abstract class ImageSection {
 	private final Map<String, Supplier<String>> getters = new LinkedHashMap<>();
 	private final Map<String, Consumer<String>> setters = new LinkedHashMap<>();
 	private boolean restoring = false;
+	// The settings when they were last changed or restored.
+	private Map<String, String> last;
 
 	protected ImageSection(final MarsImagePane pane, final String title) {
 		this.pane = pane;
@@ -186,7 +188,10 @@ public abstract class ImageSection {
 	}
 
 	final void setSettings(final Map<String, String> settings) {
-		if (settings == null) return;
+		if (settings == null) {
+			last = getSettings();
+			return;
+		}
 		restoring = true;
 		try {
 			// In the order they were added, since some depend on earlier ones.
@@ -198,13 +203,28 @@ public abstract class ImageSection {
 		finally {
 			restoring = false;
 		}
+		last = getSettings();
 		settingsRestored();
 	}
 
 	private Runnable unlessRestoring(final Runnable changed) {
 		return () -> {
-			if (!restoring) changed.run();
+			if (restoring) return;
+			changed.run();
+			edited();
 		};
+	}
+
+	/** Tells the pane which settings the user changed. */
+	private void edited() {
+		final Map<String, String> now = getSettings();
+		final Map<String, String> changed = new LinkedHashMap<>();
+		now.forEach((name, value) -> {
+			if (last == null || !value.equals(last.get(name))) changed.put(name,
+				value);
+		});
+		last = now;
+		if (!changed.isEmpty()) pane.sectionEdited(getTitle(), changed);
 	}
 
 	protected CheckBox checkBox(final String name, final String text,
