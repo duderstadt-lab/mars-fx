@@ -42,6 +42,7 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
+import javafx.scene.paint.Color;
 
 /**
  * Outlines of objects in the timepoint shown.
@@ -70,6 +71,16 @@ class ObjectSection extends MoleculeOverlaySection<Map<Integer, PeakShape>> {
 	@Override
 	protected Node getNode() {
 		return grid;
+	}
+
+	@Override
+	protected boolean usesMoleculeColors() {
+		return true;
+	}
+
+	@Override
+	protected Color getLineColor() {
+		return color.getValue();
 	}
 
 	@Override

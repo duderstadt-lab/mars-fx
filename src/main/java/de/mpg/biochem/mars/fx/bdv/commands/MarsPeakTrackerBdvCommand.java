@@ -66,6 +66,7 @@ import org.scijava.widget.NumberWidget;
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
+import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
 import de.mpg.biochem.mars.fx.dialogs.RegionCommand;
 import de.mpg.biochem.mars.fx.util.MarsN5ImageMetadata;
 import de.mpg.biochem.mars.image.MarsImageUtils;
@@ -220,7 +221,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 		description = "Write every fit parameter to the molecule tables")
 	private boolean verbose = false;
 
-	@Parameter(label = "Replace existing", style = "group:Output",
+	@Parameter(label = "Replace", style = "group:Output",
 		description = "Remove the molecules already tracked in this record and " +
 			"source before adding the new ones")
 	private boolean replaceExisting = false;
@@ -237,7 +238,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 		callback = "previewChanged")
 	private boolean preview = false;
 
-	@Parameter(label = "Add molecules to archive",
+	@Parameter(label = "Track Peaks",
 		description = "Track peaks in the current record and add each track as " +
 			"a molecule", callback = "addMoleculesToArchive", persist = false)
 	private Button addMoleculesButton;
@@ -371,6 +372,12 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 			log += "\n" + LogBuilder.endBlock();
 			archive.getMetadata(metaUID).logln(log);
 			logService.info(log);
+
+			// Show the molecules that were added instead of the preview.
+			preview = false;
+			cancel();
+			CommandPanel.refresh(this);
+			bdvView.showMoleculeLocations();
 		}
 		finally {
 			archive.getWindow().unlock();

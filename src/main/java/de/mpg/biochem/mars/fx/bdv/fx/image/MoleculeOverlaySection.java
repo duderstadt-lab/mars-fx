@@ -120,6 +120,15 @@ public abstract class MoleculeOverlaySection<T> extends ImageSection implements
 		return Double.POSITIVE_INFINITY;
 	}
 
+	/**
+	 * True to draw each molecule in its color from the LUT chosen in the
+	 * Location section, if one is chosen, instead of the color set by
+	 * {@link #prepare}.
+	 */
+	protected boolean usesMoleculeColors() {
+		return false;
+	}
+
 	/** Sets colors and line widths for the items that follow. */
 	protected abstract void prepare(GraphicsContext gc, ViewPosition view);
 
@@ -188,14 +197,29 @@ public abstract class MoleculeOverlaySection<T> extends ImageSection implements
 		prepare(gc, view);
 		final boolean withOthers = isAllShown() && all != null;
 		if (withOthers) for (Item<T> item : all)
-			if (!isSelected(item)) draw(gc, view, item.value);
+			if (!isSelected(item)) draw(gc, view, item);
 		if (selected == null) return;
 		// On top of the others and highlighted.
 		if (withOthers) {
 			prepare(gc, view);
 			gc.setEffect(HIGHLIGHT);
 		}
-		draw(gc, view, selected.value);
+		draw(gc, view, selected);
+	}
+
+	private void draw(final GraphicsContext gc, final ViewPosition view,
+		final Item<T> item)
+	{
+		final Color color = usesMoleculeColors() ? pane.getMoleculeColor(item.uid)
+			: null;
+		if (color == null) {
+			draw(gc, view, item.value);
+			return;
+		}
+		gc.save();
+		gc.setStroke(color);
+		draw(gc, view, item.value);
+		gc.restore();
 	}
 
 	private boolean isSelected(final Item<T> item) {

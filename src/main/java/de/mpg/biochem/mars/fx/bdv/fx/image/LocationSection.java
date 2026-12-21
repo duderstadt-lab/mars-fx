@@ -28,6 +28,7 @@
  */
 package de.mpg.biochem.mars.fx.bdv.fx.image;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -38,9 +39,11 @@ import java.util.stream.Collectors;
 
 import org.controlsfx.control.SearchableComboBox;
 
+import de.mpg.biochem.mars.fx.util.FijiLuts;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.table.MarsTable;
 import javafx.geometry.Bounds;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
@@ -50,18 +53,25 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Text;
 
 /**
- * Where molecules are: which columns or parameters hold the position, what is
- * drawn there and how far to zoom in on a molecule when it is selected.
+ * Where molecules are: a circle and a label on each, its track, the colors of
+ * the molecules and how far to zoom in on a molecule when it is selected.
+ * Molecules drawn by another section, like DNAs, objects and arches, only get
+ * a label, in the color of what that section draws. The position of those
+ * comes from that section, of the others from the X and Y columns.
  */
 class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 
-	private static final String TABLE = "Table";
-	private static final String PARAMETERS = "Parameters";
-	private static final String DNA = "DNA ends";
+	static final String SINGLE_COLOR = "Single color";
+	// Distinct colors, the first made for dark backgrounds. Installed with Fiji,
+	// shown with spaces in the menu.
+	private static final String[] DEFAULT_LUTS = { "glasbey on dark",
+		"glasbey_on_dark", "glasbey" };
 
 	static final class Location {
 
@@ -73,7 +83,8 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		Map<Integer, double[]> positions;
 		// Where the label goes by timepoint, if it is not next to the circle.
 		Map<Integer, double[]> labels;
-		Color rainbow;
+		// The section that draws the molecule, or null.
+		ImageSection shape;
 
 		/** The start of the UID. */
 		String getLabel() {
@@ -82,33 +93,25 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 	}
 
 	private final GridPane grid = grid();
-	private final ComboBox<String> source = new ComboBox<>();
 	private final ComboBox<String> tColumn = new SearchableComboBox<>();
 	private final ComboBox<String> xColumn = new SearchableComboBox<>();
 	private final ComboBox<String> yColumn = new SearchableComboBox<>();
-	private final CheckBox circle, label, track, follow, all, rainbow;
+	private final CheckBox show, track, all;
+	private final ComboBox<String> colors = new SearchableComboBox<>();
 	private final TextField radius, magnification;
 	private final ColorPicker color;
 	private boolean updatingColumns = false;
+	// The bright colors of the LUT chosen, or null.
+	private String lutName;
+	private Color[] lut;
 
 	/**
-	 * @param showCircle true to circle the selected molecule from the start.
+	 * @param showCircle true to show the selected molecule from the start.
 	 */
 	LocationSection(final MarsImagePane pane, final boolean showCircle) {
 		super(pane, "Location");
 		final boolean perMolecule = pane.isMoleculeView();
 
-		source.getItems().addAll(TABLE, PARAMETERS);
-		if (pane.getArchive().isDna()) {
-			source.getItems().add(0, DNA);
-			source.setTooltip(new Tooltip(
-				"DNA ends: halfway between the top and bottom of the DNA. Track and Follow use the T, X and Y columns."));
-		}
-		source.setValue(detectSource());
-		// First, and while settings are restored too, so that the names of the
-		// columns or parameters are there when one is chosen.
-		source.valueProperty().addListener((ob, o, n) -> updateColumns());
-		choice("position", source, this::positionChanged);
 		updateColumns();
 		choice("t", tColumn, () -> {
 			if (!updatingColumns) refresh();
@@ -119,31 +122,51 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		choice("x", xColumn, columnChosen);
 		choice("y", yColumn, columnChosen);
 
-		circle = checkBox("circle", "Circle", showCircle, this::refresh);
-		label = checkBox("label", "Label", false, this::refresh);
+		// Before Show and Color replaced them.
+		oldSetting("circle", value -> setShown(Boolean.parseBoolean(value)));
+		oldSetting("label", value -> {
+			if (Boolean.parseBoolean(value)) setShown(true);
+		});
+		oldSetting("rainbow", value -> colors.setValue(Boolean.parseBoolean(value)
+			? "Spectrum" : SINGLE_COLOR));
+
+		show = checkBox("show", "Show", showCircle, this::refresh);
+		show.setTooltip(new Tooltip(
+			"Circle and label each molecule where it is in the timepoint shown. DNAs, objects and arches only get a label."));
 		track = checkBox("track", "Track", false, this::refresh);
-		follow = checkBox("follow", "Follow", false, this::refresh);
-		follow.setTooltip(new Tooltip(
-			"Draw the circle at the position in the timepoint shown instead of the mean position"));
+		track.setTooltip(new Tooltip(
+			"Draw the path of each molecule from the X and Y columns"));
 		all = checkBox("all", "All molecules", false, this::refresh);
 		all.setTooltip(new Tooltip("Show all molecules of this record"));
-		rainbow = checkBox("rainbow", "Rainbow", false, this::refresh);
-		rainbow.setTooltip(new Tooltip("A different color for each molecule"));
+		colors.getItems().add(SINGLE_COLOR);
+		colors.getItems().addAll(FijiLuts.names());
+		// Only if it is installed, it is not one of ImageJ's own.
+		colors.setValue(SINGLE_COLOR);
+		for (String name : DEFAULT_LUTS)
+			if (colors.getItems().contains(name)) {
+				colors.setValue(name);
+				break;
+			}
+		colors.setTooltip(new Tooltip(
+			"One color, or a color for each molecule from a lookup table. glasbey gives the most distinct colors. DNAs, objects and arches get the same color."));
+		choice("colors", colors, this::colorsChanged);
 		color = colorPicker("color", MarsImagePane.OVERLAY_COLOR, this::repaint);
+		color.disableProperty().bind(colors.valueProperty().isNotEqualTo(
+			SINGLE_COLOR));
 		radius = numberField("radius", 5, this::repaint);
 		magnification = numberField("zoom", 10, pane::centerOnMolecule);
 		magnification.setTooltip(new Tooltip(
 			"Zoom for a selected molecule, relative to the full view"));
 
-		row(grid, "Source", source);
 		row(grid, "T", tColumn);
 		row(grid, "X", xColumn);
 		row(grid, "Y", yColumn);
-		grid.addRow(grid.getRowCount(), circle, label);
-		grid.addRow(grid.getRowCount(), track, follow);
-		if (perMolecule) grid.addRow(grid.getRowCount(), all, rainbow);
-		else wideRow(grid, rainbow);
-		row(grid, "Color", color);
+		grid.addRow(grid.getRowCount(), show, track);
+		if (perMolecule) wideRow(grid, all);
+		HBox.setHgrow(colors, Priority.ALWAYS);
+		final HBox colorBox = new HBox(6, colors, color);
+		colorBox.setAlignment(Pos.CENTER_LEFT);
+		row(grid, "Color", colorBox);
 		row(grid, "Radius", radius);
 		if (perMolecule) {
 			row(grid, "Scale factor", magnification);
@@ -158,21 +181,6 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		return grid;
 	}
 
-	/**
-	 * Where positions are found in this kind of archive: between the ends of the
-	 * DNA for DNA molecules, otherwise in the X and Y columns. X and Y parameters
-	 * are used if there are no such columns.
-	 */
-	private String detectSource() {
-		if (pane.getArchive().isDna()) return DNA;
-		return !hasXY(true) && hasXY(false) ? PARAMETERS : TABLE;
-	}
-
-	private boolean hasXY(final boolean columns) {
-		final Collection<String> names = pane.getArchive().getNames(columns);
-		return find(names, "X") != null && find(names, "Y") != null;
-	}
-
 	/** The name itself, or else in lower case as in older archives, or null. */
 	private static String find(final Collection<String> names,
 		final String name)
@@ -183,8 +191,8 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 	}
 
 	private void updateColumns() {
-		final List<String> names = pane.getArchive().getNames(!PARAMETERS.equals(
-			source.getValue())).stream().sorted().collect(Collectors.toList());
+		final List<String> names = pane.getArchive().getNames(true).stream()
+			.sorted().collect(Collectors.toList());
 		updatingColumns = true;
 		try {
 			setNames(tColumn, names, "T");
@@ -210,9 +218,20 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 
 	@Override
 	protected void recordChanged() {
-		// Commands can add columns and parameters.
+		// Commands can add columns.
 		updateColumns();
 		super.recordChanged();
+	}
+
+	private void setShown(final boolean shown) {
+		show.setSelected(shown);
+	}
+
+	/** Shows the molecules of the record, for example after they were added. */
+	void showMolecules() {
+		updateColumns();
+		if (show.isSelected()) refresh();
+		else show.setSelected(true);
 	}
 
 	private void positionChanged() {
@@ -220,45 +239,67 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		pane.centerOnMolecule();
 	}
 
+	/** The other sections draw with the colors too. */
+	private void colorsChanged() {
+		refresh();
+		pane.getViewer().repaintOverlays();
+	}
+
 	double getMagnification() {
 		return number(magnification);
 	}
 
-	/** Mean position of a molecule, or null if it has none. */
+	/** Mean position of a molecule in the X and Y columns, or null. */
 	@Override
 	protected double[] getPosition(final Molecule molecule) {
-		return position(molecule, source.getValue(), xColumn.getValue(), yColumn
-			.getValue());
+		return position(molecule, xColumn.getValue(), yColumn.getValue());
 	}
 
-	private static double[] position(final Molecule molecule,
-		final String source, final String xName, final String yName)
+	private static double[] position(final Molecule molecule, final String xName,
+		final String yName)
 	{
-		if (DNA.equals(source)) {
-			final double[] center = DnaSection.getCenter(molecule);
-			// The columns are used for molecules without the ends of the DNA.
-			if (center != null) return center;
-		}
 		if (xName == null || yName == null) return null;
-		final double x, y;
-		if (!PARAMETERS.equals(source)) {
-			final MarsTable t = molecule.getTable();
-			if (!t.hasColumn(xName) || !t.hasColumn(yName)) return null;
-			x = t.mean(xName);
-			y = t.mean(yName);
-		}
-		else {
-			if (!molecule.hasParameter(xName) || !molecule.hasParameter(yName))
-				return null;
-			x = molecule.getParameter(xName);
-			y = molecule.getParameter(yName);
-		}
+		final MarsTable t = molecule.getTable();
+		if (!t.hasColumn(xName) || !t.hasColumn(yName)) return null;
+		final double x = t.mean(xName), y = t.mean(yName);
 		return Double.isNaN(x) || Double.isNaN(y) ? null : new double[] { x, y };
+	}
+
+	/**
+	 * The color of a molecule from the LUT chosen, or null for a single color.
+	 * Always the same for the same molecule.
+	 */
+	Color getColor(final String uid) {
+		final Color[] colors = getLut();
+		return colors == null ? null : colors[Math.floorMod(uid.hashCode() * 31L,
+			colors.length)];
+	}
+
+	/** The bright colors of the LUT chosen, or null for a single color. */
+	private Color[] getLut() {
+		final String name = colors.getValue();
+		if (name == null || SINGLE_COLOR.equals(name)) return null;
+		if (!name.equals(lutName)) {
+			lutName = name;
+			lut = null;
+			final int[] argb = FijiLuts.load(name);
+			if (argb != null) {
+				final List<Color> bright = new ArrayList<>();
+				for (int c : argb) {
+					final Color rgb = Color.rgb((c >> 16) & 0xff, (c >> 8) & 0xff, c &
+						0xff);
+					// Dark ones are hard to see on the image.
+					if (rgb.getBrightness() >= 0.35) bright.add(rgb);
+				}
+				if (!bright.isEmpty()) lut = bright.toArray(new Color[0]);
+			}
+		}
+		return lut;
 	}
 
 	@Override
 	protected boolean isShown() {
-		return circle.isSelected() || label.isSelected() || track.isSelected();
+		return show.isSelected() || track.isSelected();
 	}
 
 	@Override
@@ -268,33 +309,35 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 
 	@Override
 	protected Function<Molecule, Location> describer() {
-		final String from = source.getValue();
-		final boolean table = !PARAMETERS.equals(from);
 		final String t = tColumn.getValue();
 		final String x = xColumn.getValue();
 		final String y = yColumn.getValue();
-		final boolean withTrack = table && track.isSelected();
-		final boolean withPositions = table && t != null && follow.isSelected();
-		final boolean withLabel = label.isSelected();
+		final boolean withTrack = track.isSelected();
+		final boolean withPositions = t != null && show.isSelected();
+		final boolean withLabel = show.isSelected();
 		final List<ImageSection> others = pane.getSections();
 		others.remove(this);
 		return molecule -> {
-			double[] position = position(molecule, from, x, y);
-			for (ImageSection section : others)
-				if (position == null) position = section.getPosition(molecule);
-			if (position == null) return null;
 			final Location location = new Location();
 			location.uid = molecule.getUID();
-			location.x = position[0];
-			location.y = position[1];
-			if (withLabel) for (ImageSection section : others) {
+			double[] position = null;
+			for (ImageSection section : others) {
+				if (position != null) break;
+				position = section.getPosition(molecule);
 				final Map<Integer, double[]> labels = section.getLabelPositions(
 					molecule);
-				if (labels != null && !labels.isEmpty()) location.labels = labels;
+				if (position != null || labels != null && !labels.isEmpty())
+					location.shape = section;
+				if (withLabel && labels != null && !labels.isEmpty())
+					location.labels = labels;
 			}
-			// Always the same color for the same molecule.
-			location.rainbow = Color.hsb(Math.floorMod(location.uid.hashCode() *
-				31L, 360), 0.85, 1);
+			// Of a shape without one, the mean of its label positions.
+			if (position == null && location.labels != null) position = mean(
+				location.labels);
+			if (position == null) position = position(molecule, x, y);
+			if (position == null) return null;
+			location.x = position[0];
+			location.y = position[1];
 			final MarsTable rows = molecule.getTable();
 			final boolean hasXY = x != null && y != null && rows.hasColumn(x) && rows
 				.hasColumn(y);
@@ -302,7 +345,9 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 				location.trackX = rows.getColumnAsDoubles(x);
 				location.trackY = rows.getColumnAsDoubles(y);
 			}
-			if (withPositions && hasXY && rows.hasColumn(t)) {
+			if (withPositions && location.shape == null && hasXY && rows.hasColumn(
+				t))
+			{
 				location.positions = new HashMap<>();
 				for (int row = 0; row < rows.getRowCount(); row++)
 					location.positions.putIfAbsent((int) rows.getValue(t, row),
@@ -312,21 +357,30 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		};
 	}
 
+	private static double[] mean(final Map<Integer, double[]> positions) {
+		double x = 0, y = 0;
+		for (double[] p : positions.values()) {
+			x += p[0];
+			y += p[1];
+		}
+		return new double[] { x / positions.size(), y / positions.size() };
+	}
+
 	@Override
 	protected void prepare(final GraphicsContext gc, final ViewPosition view) {
 		gc.setLineWidth(2);
-		gc.setStroke(color.getValue());
-		gc.setFill(color.getValue());
 	}
 
 	@Override
 	protected void draw(final GraphicsContext gc, final ViewPosition view,
 		final Location item)
 	{
-		if (rainbow.isSelected()) {
-			gc.setStroke(item.rainbow);
-			gc.setFill(item.rainbow);
-		}
+		final Color own = getColor(item.uid);
+		final Color shapeColor = isShape(item) ? item.shape.getLineColor() : null;
+		final Color c = own != null ? own : shapeColor != null ? shapeColor : color
+			.getValue();
+		gc.setStroke(c);
+		gc.setFill(c);
 		final double r = number(radius) * view.scale();
 
 		if (track.isSelected() && item.trackX != null) {
@@ -350,25 +404,35 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 			.strokeOval(center[0] - r, center[1] - r, 2 * r, 2 * r);
 	}
 
+	/** True if another section draws the molecule, so it gets no circle. */
+	private static boolean isShape(final Location item) {
+		return item.shape != null;
+	}
+
 	/** Where the label starts on the canvas, or null if there is none. */
 	private double[] labelStart(final ViewPosition view, final Location item,
 		final double r)
 	{
-		if (!label.isSelected()) return null;
-		if (item.labels != null) {
-			final double[] position = item.labels.get(view.timepoint);
-			if (position != null) return new double[] { view.x(position[0],
-				position[1]) + 5, view.y(position[0], position[1]) };
-			// Not there in this timepoint.
-			if (!circle.isSelected()) return null;
+		if (!show.isSelected()) return null;
+		if (isShape(item)) {
+			if (item.labels != null) {
+				final double[] position = item.labels.get(view.timepoint);
+				return position == null ? null : new double[] { view.x(position[0],
+					position[1]) + 5, view.y(position[0], position[1]) };
+			}
+			// Beside the middle of the DNA or arch.
+			final double x = view.x(item.x, item.y), y = view.y(item.x, item.y);
+			return isVisible(x, y, 0, view) ? new double[] { x + 8, y } : null;
 		}
-		final double x = view.x(item.x, item.y), y = view.y(item.x, item.y);
-		return isVisible(x, y, r, view) ? new double[] { x + r + 5, y } : null;
+		// Next to the circle.
+		final double[] center = circleCenter(view, item);
+		return center != null && isVisible(center[0], center[1], r, view)
+			? new double[] { center[0] + r + 5, center[1] } : null;
 	}
 
 	/** The center of the circle on the canvas, or null if there is none. */
 	private double[] circleCenter(final ViewPosition view, final Location item) {
-		if (!circle.isSelected()) return null;
+		if (!show.isSelected() || isShape(item)) return null;
 		final double[] position = item.positions == null ? new double[] { item.x,
 			item.y } : item.positions.get(view.timepoint);
 		return position == null || Double.isNaN(position[0] + position[1]) ? null

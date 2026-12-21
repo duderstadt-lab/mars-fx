@@ -69,6 +69,12 @@ public interface MarsBdvView {
 	void repaintOverlays();
 
 	/**
+	 * Shows where the molecules of the record are, for example after a command
+	 * added them. May be called from any thread.
+	 */
+	default void showMoleculeLocations() {}
+
+	/**
 	 * Lets the user select a region with a box over the image. Returns at once
 	 * and may be called from any thread.
 	 *

@@ -113,6 +113,11 @@ public abstract class ImageSection {
 		return null;
 	}
 
+	/** The color the molecules are drawn in, for their labels, or null. */
+	protected Color getLineColor() {
+		return null;
+	}
+
 	/** Buttons to show in the Tools section, next to those of Mars. */
 	protected List<Node> getTools() {
 		return Collections.emptyList();
@@ -213,6 +218,14 @@ public abstract class ImageSection {
 		setters.put(name, value -> checkBox.setSelected(Boolean.parseBoolean(
 			value)));
 		return checkBox;
+	}
+
+	/**
+	 * Reads a setting that is no longer saved, from archives saved before it was
+	 * replaced. Must be added before the controls that replace it.
+	 */
+	protected void oldSetting(final String name, final Consumer<String> setter) {
+		setters.put(name, setter);
 	}
 
 	/** A field for a positive number. Anything else is undone. */

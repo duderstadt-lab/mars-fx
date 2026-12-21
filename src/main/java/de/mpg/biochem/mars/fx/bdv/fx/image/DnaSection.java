@@ -38,6 +38,7 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
+import javafx.scene.paint.Color;
 
 /**
  * Lines along DNA molecules.
@@ -94,6 +95,16 @@ class DnaSection extends MoleculeOverlaySection<DNASegment> {
 	{
 		return molecule.hasParameter(name) ? molecule.getParameter(name)
 			: Double.NaN;
+	}
+
+	@Override
+	protected boolean usesMoleculeColors() {
+		return true;
+	}
+
+	@Override
+	protected Color getLineColor() {
+		return color.getValue();
 	}
 
 	@Override

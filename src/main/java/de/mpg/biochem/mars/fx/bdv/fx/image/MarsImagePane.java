@@ -476,10 +476,13 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	double[] getMoleculePosition() {
 		if (!moleculeView || !loaded.get() || molecule == null ||
 			locationSection == null) return null;
-		double[] position = locationSection.getPosition(molecule);
+		// DNAs, objects and arches first, then the X and Y columns.
+		double[] position = null;
 		for (ImageSection section : sections)
-			if (position == null) position = section.getPosition(molecule);
-		return position;
+			if (position == null && section != locationSection) position = section
+				.getPosition(molecule);
+		return position != null ? position : locationSection.getPosition(
+			molecule);
 	}
 
 	// ---------------------------------------------------------------------
@@ -512,9 +515,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		if (archive.isObject()) sections.add(new ObjectSection(this));
 		if (archive.isDna()) sections.add(new DnaSection(this));
 		sections.addAll(sectionFactory.apply(this));
-		// Circle molecules that are not shown in another way.
-		locationSection = new LocationSection(this, moleculeView && sections
-			.isEmpty());
+		locationSection = new LocationSection(this, moleculeView);
 		sections.add(locationSection);
 		sections.add(new ToolsSection(this, new ArrayList<>(sections)));
 		for (ImageSection section : sections) {
@@ -674,6 +675,21 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	public void removeOverlay(final MarsBdvOverlay overlay) {
 		final MarsViewerFX current = viewer;
 		if (current != null) current.removeOverlay(overlay);
+	}
+
+	/**
+	 * The color of a molecule from the LUT chosen in the Location section, or
+	 * null if a single color is used.
+	 */
+	Color getMoleculeColor(final String uid) {
+		return locationSection == null ? null : locationSection.getColor(uid);
+	}
+
+	@Override
+	public void showMoleculeLocations() {
+		Platform.runLater(() -> {
+			if (locationSection != null) locationSection.showMolecules();
+		});
 	}
 
 	@Override

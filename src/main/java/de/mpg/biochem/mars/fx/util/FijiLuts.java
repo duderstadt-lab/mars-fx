@@ -32,6 +32,7 @@ package de.mpg.biochem.mars.fx.util;
 import java.awt.image.IndexColorModel;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -45,8 +46,10 @@ import ij.plugin.LutLoader;
  */
 public final class FijiLuts {
 
-	private static final String[] BUILT_IN = { "Grays", "Red", "Green", "Blue",
-		"Cyan", "Magenta", "Yellow" };
+	// In the order of Image > Lookup Tables.
+	private static final String[] BUILT_IN = { "Fire", "Grays", "Ice",
+		"Spectrum", "3-3-2 RGB", "Red", "Green", "Blue", "Cyan", "Magenta",
+		"Yellow", "Red/Green" };
 
 	private FijiLuts() {}
 
@@ -55,12 +58,29 @@ public final class FijiLuts {
 		final Set<String> names = new LinkedHashSet<>(List.of(BUILT_IN));
 		try {
 			final String[] installed = IJ.getLuts();
-			if (installed != null) names.addAll(List.of(installed));
+			if (installed != null && installed.length > 0) names.addAll(List.of(
+				installed));
+			else names.addAll(listFolder());
 		}
 		catch (Throwable e) {
 			// ImageJ is not initialized, use the built in LUTs.
 		}
 		return new ArrayList<>(names);
+	}
+
+	/** The LUT files in Fiji's luts folder, if ImageJ has not listed them. */
+	private static List<String> listFolder() {
+		final List<String> names = new ArrayList<>();
+		final String directory = IJ.getDir("luts");
+		final String[] files = directory == null ? null : new File(directory)
+			.list();
+		if (files == null) return names;
+		Arrays.sort(files, String.CASE_INSENSITIVE_ORDER);
+		// As the menu shows them.
+		for (String file : files)
+			if (file.endsWith(".lut")) names.add(file.substring(0, file.length() - 4)
+				.replace('_', ' '));
+		return names;
 	}
 
 	/**
