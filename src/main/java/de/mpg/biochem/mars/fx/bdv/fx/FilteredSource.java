@@ -109,6 +109,14 @@ class FilteredSource<V> implements Source<V> {
 		this.queue = queue;
 	}
 
+	/**
+	 * The source without processing, with every pixel present when it is read,
+	 * or else as shown without processing.
+	 */
+	Source<?> getRaw() {
+		return loaded != null ? loaded : source;
+	}
+
 	boolean supportsFilter() {
 		return loaded != null && loaded.getType() instanceof RealType && loaded
 			.getType() instanceof NativeType;

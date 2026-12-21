@@ -47,6 +47,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import net.imglib2.Interval;
+import net.imglib2.type.numeric.RealType;
+import net.imglib2.type.numeric.IntegerType;
+import net.imglib2.RandomAccessibleInterval;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.Arrays;
 import net.imglib2.Volatile;
 import net.imglib2.realtransform.AffineTransform3D;
 import net.imglib2.util.Intervals;
@@ -192,6 +197,17 @@ public class MarsViewerFX extends BorderPane {
 	// Text over the image, as in a BigDataViewer window.
 	private final Label timepointLabel = infoLabel();
 	private final Label positionLabel = infoLabel();
+	// The raw value of the current source under the mouse, read in the
+	// background since it may have to be loaded.
+	private final Label valueLabel = infoLabel();
+	private final ExecutorService valueReader = Executors
+		.newSingleThreadExecutor(r -> {
+			final Thread thread = new Thread(r, "Mars pixel value");
+			thread.setDaemon(true);
+			return thread;
+		});
+	private final AtomicLong valueRequest = new AtomicLong();
+	private String valueKey;
 	private final Label titleLabel = infoLabel();
 	private boolean mouseInside = false;
 
@@ -330,7 +346,8 @@ public class MarsViewerFX extends BorderPane {
 		messageLabel.setStyle("-fx-text-fill: #cccccc; -fx-font-size: 1.1em;");
 
 		installInputHandlers();
-		final VBox positionBox = new VBox(2, timepointLabel, positionLabel);
+		final VBox positionBox = new VBox(2, timepointLabel, positionLabel,
+			valueLabel);
 		positionBox.setAlignment(Pos.TOP_RIGHT);
 		positionBox.setMouseTransparent(true);
 		positionBox.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
@@ -808,6 +825,7 @@ public class MarsViewerFX extends BorderPane {
 		if (disposed) return;
 		disposed = true;
 		rendering = false;
+		valueReader.shutdownNow();
 		painterThread.interrupt();
 		renderer.kill();
 		renderingExecutorService.shutdown();
@@ -1145,10 +1163,81 @@ public class MarsViewerFX extends BorderPane {
 	private void updatePositionLabel() {
 		final boolean show = mouseInside && state.getCurrentSource() != null;
 		positionLabel.setVisible(show);
-		if (!show) return;
+		if (!show) {
+			valueRequest.incrementAndGet();
+			valueLabel.setVisible(false);
+			return;
+		}
 		final double[] position = mousePosition();
 		positionLabel.setText(String.format(Locale.US, "%6.1f, %6.1f", position[0],
 			position[1]));
+		updateValueLabel(position);
+	}
+
+	/** Reads the raw value of the current source at a position. */
+	private void updateValueLabel(final double[] position) {
+		final SourceAndConverter<?> soc = state.getCurrentSource();
+		final int t = state.getCurrentTimepoint();
+		final Source<?> spim = soc.getSpimSource();
+		// Without processing and interpolation.
+		final FilteredSource<?> filtered = filteredSources.get(soc);
+		final Source<?> raw = filtered != null ? filtered.getRaw() : spim;
+		final AffineTransform3D transform = new AffineTransform3D();
+		raw.getSourceTransform(t, 0, transform);
+		final double[] voxel = new double[3];
+		transform.applyInverse(voxel, position);
+		final long[] pixel = new long[3];
+		for (int d = 0; d < 3; d++)
+			pixel[d] = Math.round(voxel[d]);
+		final String key = spim.getName() + " " + t + " " + Arrays.toString(pixel);
+		// Every frame drawn asks again.
+		if (key.equals(valueKey) && valueLabel.isVisible()) return;
+		valueKey = key;
+		final long request = valueRequest.incrementAndGet();
+		valueReader.execute(() -> {
+			if (request != valueRequest.get()) return;
+			String value;
+			try {
+				value = readValue(raw, t, pixel);
+			}
+			catch (RuntimeException e) {
+				value = null;
+			}
+			final String text = value == null ? null : spim.getName() + ": " +
+				value;
+			Platform.runLater(() -> {
+				if (request != valueRequest.get()) return;
+				valueLabel.setVisible(text != null && mouseInside);
+				if (text != null) valueLabel.setText(text);
+			});
+		});
+	}
+
+	/** The value at a pixel, or null if there is none. */
+	private static String readValue(final Source<?> source, final int t,
+		final long[] pixel)
+	{
+		if (!source.isPresent(t)) return null;
+		final RandomAccessibleInterval<?> image = source.getSource(t, 0);
+		final long[] position = new long[image.numDimensions()];
+		for (int d = 0; d < position.length; d++) {
+			position[d] = d < pixel.length ? pixel[d] : 0;
+			if (position[d] < image.min(d) || position[d] > image.max(d))
+				return null;
+		}
+		Object value = image.getAt(position);
+		if (value instanceof Volatile) {
+			if (!((Volatile<?>) value).isValid()) return null;
+			value = ((Volatile<?>) value).get();
+		}
+		if (value instanceof IntegerType) return String.valueOf(
+			((IntegerType<?>) value).getIntegerLong());
+		if (value instanceof RealType) {
+			final double v = ((RealType<?>) value).getRealDouble();
+			return v == Math.rint(v) && Math.abs(v) < 1e15 ? String.valueOf(
+				(long) v) : String.format(Locale.US, "%.4g", v);
+		}
+		return String.valueOf(value);
 	}
 
 	/** Global coordinates of the mouse. */
@@ -1398,7 +1487,11 @@ public class MarsViewerFX extends BorderPane {
 				requestRepaint();
 				break;
 			case CURRENT_SOURCE_CHANGED:
-				Platform.runLater(this::updateTimepointLabel);
+				Platform.runLater(() -> {
+					updateTimepointLabel();
+					// The pixel value is of the current source.
+					updatePositionLabel();
+				});
 				break;
 			case CURRENT_GROUP_CHANGED:
 			case GROUP_NAME_CHANGED:

@@ -188,8 +188,10 @@ public class MarsViewerSidePanel extends BorderPane {
 		sourceRows.getChildren().clear();
 
 		final List<SourceAndConverter<?>> sources = viewer.state().getSources();
-		if (!sources.contains(selected)) selected = sources.isEmpty() ? null
-			: sources.get(0);
+		// The viewer's current source, which the pixel value is read from.
+		if (!sources.contains(selected)) selected = sources.contains(viewer
+			.state().getCurrentSource()) ? viewer.state().getCurrentSource()
+				: sources.isEmpty() ? null : sources.get(0);
 
 		if (sources.isEmpty()) {
 			final Label none = new Label("No sources");
@@ -206,6 +208,8 @@ public class MarsViewerSidePanel extends BorderPane {
 	}
 
 	private void select(final SourceAndConverter<?> soc) {
+		if (soc != null && viewer.state().containsSource(soc) && viewer.state()
+			.getCurrentSource() != soc) viewer.state().setCurrentSource(soc);
 		if (selected == soc) return;
 		selected = soc;
 		updateSelection();
@@ -741,6 +745,9 @@ public class MarsViewerSidePanel extends BorderPane {
 		switch (change) {
 			case NUM_SOURCES_CHANGED:
 				Platform.runLater(this::rebuildSourceRows);
+				break;
+			case CURRENT_SOURCE_CHANGED:
+				Platform.runLater(() -> select(viewer.state().getCurrentSource()));
 				break;
 			case VISIBILITY_CHANGED:
 				Platform.runLater(() -> rows.forEach(SourceRow::updateVisibility));
