@@ -186,6 +186,7 @@ public class MarsViewerFX extends BorderPane {
 	private final Label timeLabel;
 	private final HBox timeBar;
 	private final Label statsLabel;
+	private String lastStats = "";
 	private final Label messageLabel;
 
 	// Text over the image, as in a BigDataViewer window.
@@ -314,6 +315,8 @@ public class MarsViewerFX extends BorderPane {
 		statsLabel.setStyle(
 			"-fx-text-fill: white; -fx-background-color: rgba(0,0,0,0.6); -fx-padding: 2 6 2 6; -fx-font-size: 0.85em;");
 		statsLabel.relocate(6, 6);
+		statsLabel.setMouseTransparent(true);
+		statsLabel.setVisible(false);
 		overlayCanvas.setManaged(false);
 		overlayCanvas.setMouseTransparent(true);
 		overlayCanvas.widthProperty().bind(canvasPane.widthProperty());
@@ -773,6 +776,14 @@ public class MarsViewerFX extends BorderPane {
 	/** Shows or hides the render timing readout in the top left corner. */
 	public void setShowRenderStats(final boolean show) {
 		statsLabel.setVisible(show);
+		updateStatsLabel();
+	}
+
+	private void updateStatsLabel() {
+		if (!statsLabel.isVisible()) return;
+		statsLabel.setText(lastStats.isEmpty() ? "No frame drawn yet" : lastStats);
+		// It is not managed, so nothing else gives it a size.
+		statsLabel.autosize();
 	}
 
 	public boolean isShowRenderStats() {
@@ -879,9 +890,9 @@ public class MarsViewerFX extends BorderPane {
 		imageView.setFitWidth(drawWidth / outputScale);
 		imageView.setFitHeight(drawHeight / outputScale);
 
-		if (statsLabel.isVisible()) statsLabel.setText(String.format(
-			"%d×%d @ %.2f · %.1f ms · full res %.1f ms", w, h, scaleFactor,
-			lastPaintMillis, fullResolutionPaintMillis));
+		lastStats = String.format("%d×%d @ %.2f · %.1f ms · full res %.1f ms", w,
+			h, scaleFactor, lastPaintMillis, fullResolutionPaintMillis);
+		updateStatsLabel();
 		repaintOverlays();
 		updatePositionLabel();
 	}
