@@ -121,21 +121,21 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	 */
 	@Parameter(visibility = ItemVisibility.MESSAGE,
 		style = "groupLabel, tabbedPaneWidth:450", persist = false)
-	private String inputGroup = "Input";
+	private String inputGroup = "Select";
 
-	@Parameter(visibility = ItemVisibility.MESSAGE, style = "image, group:Input",
+	@Parameter(visibility = ItemVisibility.MESSAGE, style = "image, group:Select",
 		persist = false)
 	private String inputFigure = "ImageInput.png";
 
 	@Parameter(label = "Source", choices = { "a", "b", "c" },
-		style = "group:Input", persist = false)
+		style = "group:Select", persist = false)
 	private String source = "";
 
 	@Parameter(label = "Region", choices = { WHOLE_IMAGE, SELECTED_REGION },
-		style = ChoiceWidget.RADIO_BUTTON_VERTICAL_STYLE + ", group:Input")
+		style = ChoiceWidget.RADIO_BUTTON_VERTICAL_STYLE + ", group:Select")
 	private String region = WHOLE_IMAGE;
 
-	@Parameter(label = "Select region", style = "group:Input, align:center",
+	@Parameter(label = "Select region", style = "group:Select, align:center",
 		description = "Select the region to search for peaks",
 		callback = "selectRegion", persist = false)
 	private Button regionSelectionButton;
@@ -222,8 +222,8 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	private boolean verbose = false;
 
 	@Parameter(label = "Replace", style = "group:Output",
-		description = "Remove the molecules already tracked in this record and " +
-			"source before adding the new ones")
+		description = "Remove all molecules of this record before adding the " +
+			"new ones")
 	private boolean replaceExisting = false;
 
 	@Parameter(label = "Threads", required = false, min = "1", max = "120",
@@ -341,10 +341,9 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 			int channel = metadata.getBdvSource(source).getChannel();
 			int removed = 0;
 			if (replaceExisting) {
-				for (String uid : archive.getMoleculeUIDs())
-					if (metaUID.equals(archive.getMetadataUIDforMolecule(uid)) && archive
-						.getChannel(uid) == channel)
-					{
+				// Of every source, to track the record again.
+				for (String uid : new ArrayList<>(archive.getMoleculeUIDs()))
+					if (metaUID.equals(archive.getMetadataUIDforMolecule(uid))) {
 						archive.remove(uid);
 						removed++;
 					}
