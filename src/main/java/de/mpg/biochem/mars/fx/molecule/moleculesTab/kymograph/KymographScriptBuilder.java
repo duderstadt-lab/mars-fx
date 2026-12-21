@@ -29,6 +29,9 @@
 
 package de.mpg.biochem.mars.fx.molecule.moleculesTab.kymograph;
 
+import de.mpg.biochem.mars.molecule.Molecule;
+import java.util.Collections;
+import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -94,6 +97,8 @@ public class KymographScriptBuilder {
 	private boolean outputSourceImage = false;
 	private boolean useSourceImage = false;
 	private String svgPath = null;
+	// Of the molecule, see forMolecule.
+	private String xLocation, yLocation, locationError;
 
 	public KymographScriptBuilder(KymographSettings settings,
 		KymographArchiveType archiveType, String UID)
@@ -101,6 +106,55 @@ public class KymographScriptBuilder {
 		this.settings = settings;
 		this.archiveType = archiveType;
 		this.UID = UID;
+	}
+
+	/**
+	 * Uses the columns, or parameters, of a molecule for its location: those of
+	 * the settings, or with the same name except for upper and lower case, since
+	 * table columns are capitalized and earlier settings were not.
+	 *
+	 * @param molecule The molecule of the figure.
+	 * @return This builder.
+	 */
+	public KymographScriptBuilder forMolecule(Molecule molecule) {
+		xLocation = yLocation = locationError = null;
+		if (molecule == null || archiveType != KymographArchiveType.SINGLE_MOLECULE ||
+			isKymograph()) return this;
+		final Collection<String> names = settings.locationFromParameters
+			? molecule.getParameters().keySet() : molecule.getTable() == null
+				? Collections.emptyList() : molecule.getTable().getColumnHeadingList();
+		xLocation = findName(settings.xLocationSource, names);
+		yLocation = findName(settings.yLocationSource, names);
+		final String kind = settings.locationFromParameters ? "parameter"
+			: "column";
+		if ((xLocation == null || yLocation == null) && names.isEmpty())
+			locationError = "Molecule " + molecule.getUID() + " has no " + kind +
+				"s for its location." + (settings.locationFromParameters
+					? " Turn off From parameters in the Source settings." : "");
+		else if (xLocation == null || yLocation == null) locationError =
+			settings.xLocationSource == null || settings.yLocationSource == null
+				? "Choose the X and Y " + kind +
+					"s of Location in the Source settings."
+				: "Molecule " + molecule.getUID() + " has no " + kind + " " +
+					(xLocation == null ? settings.xLocationSource
+						: settings.yLocationSource) +
+					" for its location. Choose the X and Y of Location in the Source settings.";
+		return this;
+	}
+
+	/**
+	 * @return Why the location of the molecule given to {@link #forMolecule}
+	 *         cannot be found, or null.
+	 */
+	public String getLocationError() {
+		return locationError;
+	}
+
+	private static String findName(String name, Collection<String> names) {
+		if (name == null) return null;
+		if (names.contains(name)) return name;
+		return names.stream().filter(name::equalsIgnoreCase).findFirst().orElse(
+			null);
 	}
 
 	/**
@@ -281,8 +335,9 @@ public class KymographScriptBuilder {
 			: ".setMolecule(UID)");
 		if (archiveType == KymographArchiveType.SINGLE_MOLECULE) {
 			line(sb, ".setRadius(" + settings.spotRadius + ")");
-			line(sb, ".setLocationSource(" + quote(settings.xLocationSource) + ", " +
-				quote(settings.yLocationSource) + ")");
+			line(sb, ".setLocationSource(" + quote(xLocation != null ? xLocation
+				: settings.xLocationSource) + ", " + quote(yLocation != null
+					? yLocation : settings.yLocationSource) + ")");
 			if (settings.locationFromParameters) line(sb, ".useParameters(true)");
 		}
 		else {

@@ -461,7 +461,11 @@ public class KymographPane {
 		final KymographSettings jobSettings = settings.copy();
 		final long job = ++generation;
 		KymographScriptBuilder builder = new KymographScriptBuilder(jobSettings,
-			archiveType, UID).reportDisplayRanges(true);
+			archiveType, UID).forMolecule(molecule).reportDisplayRanges(true);
+		if (builder.getLocationError() != null) {
+			showError(builder.getLocationError());
+			return;
+		}
 		// Format the image from last time if the source settings are the same.
 		final String sourceKey = builder.sourceKey();
 		final Object sourceImage = sourceImages.get(sourceKey);
@@ -606,10 +610,16 @@ public class KymographPane {
 				if (metadata != null) s.setNumberOfChannels(numberOfChannels(
 					metadata));
 
+				final KymographScriptBuilder builder = new KymographScriptBuilder(s,
+					type, UID).forMolecule(batchMolecule).reportDisplayRanges(true);
+				if (builder.getLocationError() != null) {
+					failed.add(UID);
+					if (window != null) window.logln(builder.getLocationError());
+					continue;
+				}
 				KymographScriptRunner.Result result;
 				try {
-					result = runner.run(batchArchive, new KymographScriptBuilder(s, type,
-						UID).reportDisplayRanges(true).build());
+					result = runner.run(batchArchive, builder.build());
 				}
 				catch (InterruptedException e) {
 					break;
@@ -807,7 +817,7 @@ public class KymographPane {
 		final long job = ++generation;
 		final String script = new KymographScriptBuilder(KymographSettings
 			.fromJson(figure.getSettings()), archiveType, molecule.getUID())
-				.saveAsSVG(file.getAbsolutePath()).build();
+				.forMolecule(molecule).saveAsSVG(file.getAbsolutePath()).build();
 		final MoleculeArchive<?, ?, ?, ?> jobArchive = archive;
 		setBusy(true, "Exporting " + file.getName() + "...");
 		worker = new Thread(() -> {
@@ -837,7 +847,7 @@ public class KymographPane {
 		if (molecule == null || archiveType == null) return;
 		String markdown = "# " + getTabName() + " " + molecule.getUID() + "\n\n" +
 			new KymographScriptBuilder(settings, archiveType, molecule.getUID())
-				.buildFencedCodeBlock();
+				.forMolecule(molecule).buildFencedCodeBlock();
 		rootPane.fireEvent(new AddDocumentEvent(getTabName() + " " + molecule
 			.getUID(), markdown));
 	}
@@ -957,12 +967,10 @@ public class KymographPane {
 						!isSingleMolecule());
 		source.add("Spot radius", row(intField(1, 1000, () -> settings.spotRadius,
 			v -> settings.spotRadius = v), pixels()), this::isSingleMolecule);
-		TextField xLocation = textField(() -> settings.xLocationSource,
-			v -> settings.xLocationSource = v);
-		TextField yLocation = textField(() -> settings.yLocationSource,
-			v -> settings.yLocationSource = v);
-		xLocation.setPrefColumnCount(4);
-		yLocation.setPrefColumnCount(4);
+		ComboBox<String> xLocation = locationField("X",
+			() -> settings.xLocationSource, v -> settings.xLocationSource = v);
+		ComboBox<String> yLocation = locationField("Y",
+			() -> settings.yLocationSource, v -> settings.yLocationSource = v);
 		source.add("Location", row(new Label("X"), xLocation, new Label("Y"),
 			yLocation), this::isSingleMolecule);
 		source.add("", checkBox("From parameters",
@@ -1441,7 +1449,8 @@ public class KymographPane {
 	private void updateFigureQuickly() {
 		if (archive == null || archiveType == null || molecule == null) return;
 		if (sourceImages.containsKey(new KymographScriptBuilder(settings,
-			archiveType, molecule.getUID()).sourceKey())) generate();
+			archiveType, molecule.getUID()).forMolecule(molecule).sourceKey()))
+			generate();
 	}
 
 	/**
@@ -1458,7 +1467,7 @@ public class KymographPane {
 		}
 		final String UID = molecule.getUID();
 		KymographScriptBuilder builder = new KymographScriptBuilder(settings
-			.copy(), archiveType, UID);
+			.copy(), archiveType, UID).forMolecule(molecule);
 		final Object sourceImage = sourceImages.get(builder.sourceKey());
 		if (sourceImage == null) return;
 		final String script = builder.useSourceImage(true).build();
@@ -1616,6 +1625,78 @@ public class KymographPane {
 		});
 		pushers.add(() -> field.setText(getter.get() == null ? "" : getter.get()));
 		return field;
+	}
+
+	/**
+	 * A choice of the columns of the molecules, or their parameters if the
+	 * location is taken from parameters. A name of earlier settings that differs
+	 * only in upper and lower case, like x for X, is shown as the existing one.
+	 *
+	 * @param column the column chosen if the name is not a column, for example
+	 *          after the location was taken from parameters.
+	 */
+	private ComboBox<String> locationField(String column, Supplier<String> getter,
+		Consumer<String> setter)
+	{
+		SearchableComboBox<String> field = new SearchableComboBox<>();
+		field.setPrefWidth(90);
+		field.setMinWidth(60);
+		final boolean[] updating = { false };
+		field.valueProperty().addListener((ob, o, n) -> {
+			if (!pushing && !updating[0] && n != null) setter.accept(n);
+		});
+		final Runnable update = () -> {
+			updating[0] = true;
+			try {
+				final List<String> names = locationNames();
+				final String name = getter.get();
+				String shown = find(name, names);
+				if (shown == null && !settings.locationFromParameters) shown = find(
+					column, names);
+				if (!field.getItems().equals(names)) {
+					// The searchable list fails if its value leaves the items.
+					field.setValue(null);
+					field.getItems().setAll(names);
+				}
+				field.setValue(shown);
+				field.setPromptText(names.isEmpty() ? (settings.locationFromParameters
+					? "No parameters" : "No columns") : null);
+				// Used from now on.
+				if (shown != null && !shown.equals(name)) setter.accept(shown);
+			}
+			finally {
+				updating[0] = false;
+			}
+		};
+		pushers.add(update);
+		// When From parameters is turned on or off.
+		visibilityUpdaters.add(update);
+		return field;
+	}
+
+	/** The name, or one that differs only in upper and lower case, or null. */
+	private static String find(String name, List<String> names) {
+		if (name == null) return null;
+		return names.contains(name) ? name : names.stream().filter(
+			name::equalsIgnoreCase).findFirst().orElse(null);
+	}
+
+	/** Columns, or parameters, of the molecules of the archive, sorted. */
+	private List<String> locationNames() {
+		final java.util.TreeSet<String> names = new java.util.TreeSet<>(
+			String.CASE_INSENSITIVE_ORDER);
+		if (archive != null) names.addAll(settings.locationFromParameters
+			? archive.properties().getParameterSet() : archive.properties()
+				.getColumnSet());
+		// Those of a molecule not yet in the properties, before the archive is
+		// saved.
+		if (molecule != null) {
+			if (settings.locationFromParameters) names.addAll(molecule
+				.getParameters().keySet());
+			else if (molecule.getTable() != null) names.addAll(molecule.getTable()
+				.getColumnHeadingList());
+		}
+		return new ArrayList<>(names);
 	}
 
 	private TextField numberTextField(double value, DoubleConsumer setter) {

@@ -80,8 +80,9 @@ public class KymographSettings {
 	public int borderWidth = 2;
 	public int borderHeight = 2;
 	public int spotRadius = 5;
-	public String xLocationSource = "x";
-	public String yLocationSource = "y";
+	// Table columns are capitalized.
+	public String xLocationSource = "X";
+	public String yLocationSource = "Y";
 	public boolean locationFromParameters = false;
 
 	// Frames, -1 means first or last frame
