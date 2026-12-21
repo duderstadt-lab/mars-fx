@@ -156,6 +156,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	// Shown instead of centering on this molecule once the record is loaded.
 	private View nextView;
 	private String nextViewUID;
+	// Shown for the next molecule instead of centering on it.
+	private View keptView;
 
 	// Saved with the archive window.
 	private boolean sidePanelVisible = true;
@@ -322,6 +324,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 
 		final boolean sameMolecule = newMolecule != null && molecule != null &&
 			newMolecule.getUID().equals(molecule.getUID());
+		final View kept = keptView;
+		keptView = null;
 		molecule = newMolecule;
 		moleculeSelected.set(newMolecule != null);
 		if (newMolecule == null) showNothing(null);
@@ -334,13 +338,27 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 					"The metadata record of this molecule is not in the archive.");
 				else loading = showRecord(metadata);
 			}
-			// Otherwise centered once loaded.
-			if (!loading && !sameMolecule) {
+			// Otherwise centered, or shown with the kept view, once loaded.
+			if (loading && kept != null) {
+				nextView = kept;
+				nextViewUID = newMolecule.getUID();
+			}
+			else if (!loading && kept != null) viewer.showView(kept);
+			else if (!loading && !sameMolecule) {
 				centerOnMolecule();
 				if (loaded.get()) CommandPanel.recordChanged(this);
 			}
 		}
 		sections.forEach(ImageSection::recordChanged);
+	}
+
+	/**
+	 * Shows the next molecule with the zoom, position and timepoint of a view,
+	 * instead of centering on it first, which would be drawn before
+	 * {@link #continueFrom} shows the view.
+	 */
+	public void keepView(final View view) {
+		keptView = view;
 	}
 
 	/**
@@ -353,6 +371,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	 * @param view what it showed at that time.
 	 */
 	public void continueFrom(final MarsImagePane other, final View view) {
+		keptView = null;
 		final String uid = getShownUID();
 		if (viewer == null || uid == null) return;
 		if (loaded.get()) viewer.showView(view);
@@ -471,14 +490,15 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 				applySourceSettings(viewer);
 				Platform.runLater(() -> {
 					if (generation != loadGeneration.get()) return;
-					viewer.setFullView();
 					viewer.setMessage(null);
 					// They may have been changed in the other tab meanwhile.
 					applySourceSettings(viewer);
 					loaded.set(true);
 					storeSourceSettings(false);
-					if (nextView != null && nextViewUID.equals(getShownUID())) viewer.showView(nextView);
-					else centerOnMolecule();
+					// One view, so that no other one is drawn before it.
+					if (nextView != null && nextViewUID.equals(getShownUID())) viewer
+						.showView(nextView);
+					else if (!centerOnMolecule()) viewer.setFullView();
 					nextView = null;
 					CommandPanel.recordChanged(this);
 				});
@@ -500,10 +520,13 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	}
 
 	/** Centers the view on the selected molecule, if its position is known. */
-	void centerOnMolecule() {
+	/** @return false if the position of the molecule is not known. */
+	boolean centerOnMolecule() {
 		final double[] position = getMoleculePosition();
-		if (position != null) viewer.centerOn(position[0], position[1],
-			locationSection.getMagnification());
+		if (position == null) return false;
+		viewer.centerOn(position[0], position[1], locationSection
+			.getMagnification());
+		return true;
 	}
 
 	/** Position of the selected molecule, or null if it is not known. */

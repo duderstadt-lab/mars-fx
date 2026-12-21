@@ -509,7 +509,12 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 	private void openMolecule(final MarsImagePane clicked, final String uid) {
 		if (archiveLocked.get()) return;
 		final MarsViewerFX.View view = clicked.getViewer().getView();
-		if (!moleculesTab.openImage(uid)) return;
+		final MarsImagePane pane = moleculesTab.getImagePane();
+		if (pane != null) pane.keepView(view);
+		if (!moleculesTab.openImage(uid)) {
+			if (pane != null) pane.keepView(null);
+			return;
+		}
 		tabsContainer.getSelectionModel().select(moleculesTab.getTab());
 		// The size of the image decides how the view fits.
 		tabsContainer.applyCss();
