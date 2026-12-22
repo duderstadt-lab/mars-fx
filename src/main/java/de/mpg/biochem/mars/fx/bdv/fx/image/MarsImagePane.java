@@ -54,6 +54,7 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import net.imglib2.Interval;
+import org.kordamp.ikonli.material.Material;
 import org.scijava.Context;
 
 import bdv.tools.brightness.ConverterSetup;
@@ -73,6 +74,7 @@ import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay.ViewPosition;
 import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
 import de.mpg.biochem.mars.fx.dialogs.RoverErrorDialog;
+import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.metadata.MarsBdvSource;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.DnaMoleculeArchive;
@@ -87,19 +89,26 @@ import javafx.beans.binding.BooleanBinding;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.value.ObservableBooleanValue;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
 import javafx.scene.control.Tab;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.Dragboard;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 
 /**
  * Content of the Image tabs: a JavaFX BigDataViewer display of the Bdv sources
  * of a metadata record, with sections for overlays and tools in its side panel.
  * An archive window has one, which is in the Image tab that was opened last, see
- * {@link #showIn}. The Metadata and Molecules tabs only differ in what is
+ * {@link #showIn}, or in its own window. The Metadata and Molecules tabs only differ in what is
  * selected there: a record, or a molecule, which is shown in the image of its
  * record. The view is kept unless something else is selected.
  * <p>
@@ -156,8 +165,12 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	private final AtomicLong loadGeneration = new AtomicLong();
 
 	private Consumer<String> moleculeOpener;
-	// The tab this is in.
+	// The tab this is in, or whose selection it shows while it is detached.
 	private Tab tab;
+	private boolean detached = false;
+	private Runnable windowSwitch;
+	private Runnable windowRaiser;
+	private Button windowButton;
 	// Of the tools that draw on the image, so only one is used at a time.
 	private final ToggleGroup drawingTools = new ToggleGroup();
 	// What to show once the record is loaded: a view, or else the molecule, or
@@ -223,12 +236,27 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		this.moleculeOpener = moleculeOpener;
 	}
 
-	/** Moves this to an Image tab, unless it is already there. */
+	/**
+	 * Sets what moves the image to its own window or back, and what brings that
+	 * window to the front. Must be called before anything is shown.
+	 */
+	public void setWindowActions(final Runnable windowSwitch,
+		final Runnable windowRaiser)
+	{
+		this.windowSwitch = windowSwitch;
+		this.windowRaiser = windowRaiser;
+	}
+
+	/**
+	 * Moves this to an Image tab, unless it is already there. While it is
+	 * detached, it shows what is selected there from now on, but stays where it
+	 * is.
+	 */
 	public void showIn(final Tab newTab) {
 		if (tab != newTab) {
-			if (tab != null) tab.setContent(null);
+			if (tab != null && !detached) tab.setContent(null);
 			tab = newTab;
-			newTab.setContent(this);
+			newTab.setContent(detached ? createPlaceholder() : this);
 			checkRecord = true;
 		}
 		setRendering(true);
@@ -237,6 +265,48 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	/** True if this was last moved to this tab. */
 	public boolean isIn(final Tab tab) {
 		return this.tab == tab;
+	}
+
+	/**
+	 * Takes this out of its tab, so that it can be added to a window, or puts it
+	 * back. While it is detached it is always rendered, since it can be seen
+	 * whichever tab is open. Once it is back, it is not rendered until
+	 * {@link #showIn} is called.
+	 */
+	public void setDetached(final boolean detached) {
+		if (this.detached == detached) return;
+		this.detached = detached;
+		if (tab != null) tab.setContent(detached ? createPlaceholder() : this);
+		updateWindowButton();
+		setRendering(detached);
+	}
+
+	/** True while this is in its own window. */
+	public boolean isDetached() {
+		return detached;
+	}
+
+	/** What an Image tab shows while the image is in its own window. */
+	private Node createPlaceholder() {
+		final Label label = new Label("The image is in its own window.");
+		final Button show = new Button("Show Window");
+		show.setOnAction(e -> windowRaiser.run());
+		final Button back = new Button("Bring Back");
+		back.setOnAction(e -> windowSwitch.run());
+		final HBox buttons = new HBox(8, show, back);
+		buttons.setAlignment(Pos.CENTER);
+		final VBox box = new VBox(12, label, buttons);
+		box.setAlignment(Pos.CENTER);
+		return box;
+	}
+
+	private void updateWindowButton() {
+		if (windowButton == null) return;
+		windowButton.setGraphic(ActionUtils.icon(detached ? Material.CALL_RECEIVED
+			: Material.OPEN_IN_NEW, "1.1em"));
+		windowButton.setTooltip(new Tooltip(detached
+			? "Put the image back in the Image tab"
+			: "Show the image in its own window"));
 	}
 
 	// ---------------------------------------------------------------------
@@ -253,10 +323,13 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		archive = newArchive == null ? null : new Archive(newArchive);
 	}
 
-	/** Pauses rendering while this can not be seen. */
+	/**
+	 * Pauses rendering while this can not be seen, but never while it is
+	 * detached.
+	 */
 	public void setRendering(final boolean rendering) {
-		this.rendering = rendering;
-		if (viewer != null) viewer.setRendering(rendering);
+		this.rendering = rendering || detached;
+		if (viewer != null) viewer.setRendering(this.rendering);
 		// The sources may be edited in the meantime.
 		if (!rendering) checkRecord = true;
 	}
@@ -573,6 +646,13 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			visible) -> sidePanelVisible = visible);
 		viewer = viewerPane.getViewer();
 		viewer.setShowRenderStats(false);
+		if (windowSwitch != null) {
+			windowButton = new Button();
+			windowButton.setFocusTraversable(false);
+			windowButton.setOnAction(e -> windowSwitch.run());
+			updateWindowButton();
+			viewer.addToolBarNode(windowButton);
+		}
 		defaultDisplay = getDisplay();
 		applyDisplay(settings.get(DISPLAY));
 		viewer.addDisplayListener(() -> {
@@ -622,6 +702,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			viewer.dispose();
 			viewer = null;
 			viewerPane = null;
+			windowButton = null;
 			setCenter(null);
 		}
 		closeSources();

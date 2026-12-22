@@ -204,10 +204,15 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 		return imagePane;
 	}
 
-	/** True if the image of a record is shown in the Image tab. */
+	/** True if the image of a record is shown for this tab. */
 	public boolean isImageShown() {
-		return imagePane != null && isImageTabOpen() && imagePane.isIn(
-			imageTab) && imagePane.getMetadataUID() != null;
+		return isImageVisible() && imagePane.isIn(imageTab) && imagePane
+			.getMetadataUID() != null;
+	}
+
+	/** True if the image can be seen, here or in its own window. */
+	private boolean isImageVisible() {
+		return imagePane != null && (isImageTabOpen() || imagePane.isDetached());
 	}
 
 	private boolean isImageTabOpen() {
@@ -215,9 +220,9 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 		return tabPane.getSelectionModel().getSelectedItem() == imageTab;
 	}
 
-	/** Moves the image here and shows what is selected, if its tab is open. */
+	/** Moves the image here and shows what is selected, if it can be seen. */
 	public void showImage() {
-		if (imagePane == null || !isImageTabOpen()) return;
+		if (!isImageVisible()) return;
 		imagePane.showIn(imageTab);
 		imagePane.showMolecule(molecule);
 	}
@@ -268,7 +273,7 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 	private void updateImage() {
 		if (imagePane == null) return;
 		// Only loads what changed, for example if the Bdv sources were edited.
-		if (isImageTabOpen() && imagePane.isIn(imageTab)) imagePane
+		if (isImageVisible() && imagePane.isIn(imageTab)) imagePane
 			.showMolecule(molecule);
 		else imagePane.setSelectedMolecule(molecule);
 	}

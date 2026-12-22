@@ -180,9 +180,14 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		return tabPane.getSelectionModel().getSelectedItem() == imageTab;
 	}
 
-	/** Moves the image here and shows what is selected, if its tab is open. */
+	/** True if the image can be seen, here or in its own window. */
+	private boolean isImageVisible() {
+		return imagePane != null && (isImageTabOpen() || imagePane.isDetached());
+	}
+
+	/** Moves the image here and shows what is selected, if it can be seen. */
 	public void showImage() {
-		if (imagePane == null || !isImageTabOpen()) return;
+		if (!isImageVisible()) return;
 		imagePane.showIn(imageTab);
 		imagePane.showMetadata(marsMetadata);
 	}
@@ -192,12 +197,10 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 		String tabName = selectedTab.getText();
 
 		// Only loads what changed, for example if the Bdv sources were edited.
-		if (selectedTab.equals(imageTab)) {
-			// Unless it shows the molecule selected in the other tab.
-			if (imagePane != null && imagePane.isIn(imageTab)) imagePane
-				.showMetadata(marsMetadata);
-			return;
-		}
+		// Unless it shows the molecule selected in the other tab.
+		if (isImageVisible() && imagePane.isIn(imageTab)) imagePane.showMetadata(
+			marsMetadata);
+		if (selectedTab.equals(imageTab)) return;
 
 		// Tab has already been refreshed
 		if (refreshedTabs.contains(tabName)) return;

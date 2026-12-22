@@ -53,6 +53,7 @@ import org.scijava.widget.NumberWidget;
 import org.kordamp.ikonli.material.Material;
 
 import de.mpg.biochem.mars.fx.util.ActionUtils;
+import de.mpg.biochem.mars.fx.util.ScrollPanes;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.BooleanBinding;
@@ -276,6 +277,7 @@ public final class CommandPanel {
 			super(groups);
 			this.groups = groups;
 			groups.setPadding(new Insets(2));
+			ScrollPanes.disableCache(this);
 			setFitToWidth(true);
 			setMinHeight(0);
 			setStyle("-fx-background-color: transparent; -fx-padding: 0;");
@@ -354,7 +356,9 @@ public final class CommandPanel {
 		}
 		catch (Throwable e) {
 			command.context().service(LogService.class).error(e);
-			Platform.runLater(() -> showError(owner, e));
+			// It may have been moved to another window.
+			Platform.runLater(() -> showError(content.getScene() == null ? owner
+				: content.getScene().getWindow(), e));
 		}
 	}
 

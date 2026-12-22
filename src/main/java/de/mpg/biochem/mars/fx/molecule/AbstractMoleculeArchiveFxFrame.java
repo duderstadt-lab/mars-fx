@@ -46,14 +46,17 @@ import java.io.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import javax.swing.SwingUtilities;
 
+import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImageWindow;
 import de.mpg.biochem.mars.fx.dialogs.*;
 import de.mpg.biochem.mars.fx.dialogs.s3.CloudArchiveSaveDialog;
 import de.mpg.biochem.mars.fx.util.*;
@@ -114,6 +117,7 @@ import javafx.embed.swing.JFXPanel;
 import javafx.event.Event;
 import javafx.event.EventHandler;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.geometry.Side;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -126,6 +130,7 @@ import javafx.scene.control.MenuBar;
 import javafx.scene.control.ScrollBar;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane.TabClosingPolicy;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.text.Text;
@@ -186,6 +191,13 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 	protected MarsImagePane imagePane;
 	// The one of these two tabs that was opened last.
 	private Tab lastRecordTab;
+
+	// The window of the image, or null while it is in the Image tabs.
+	private MarsImageWindow imageWindow;
+	// Where it was last, or null.
+	private Rectangle2D imageWindowBounds;
+	// It was open when the archive was saved.
+	private boolean openImageWindow = false;
 	protected SettingsTab settingsTab;
 
 	protected boolean windowStateLoaded = false;
@@ -248,15 +260,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 				}));
 
 				ijStage = new IJStage(stage);
-				java.awt.MenuBar menuBar = new java.awt.MenuBar();
-				java.awt.Menu editMenu = new java.awt.Menu("Edit");
-				java.awt.MenuItem unlockItem = new java.awt.MenuItem("Unlock");
-
-				unlockItem.addActionListener(e -> unlock());
-
-				editMenu.add(unlockItem);
-				menuBar.add(editMenu);
-				ijStage.setMenuBar(menuBar);
+				ijStage.setMenuBar(createUnlockMenuBar());
 				ijStage.buildShadowFrame();
 
 				SwingUtilities.invokeLater(() -> WindowManager.addWindow(ijStage));
@@ -276,6 +280,18 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 				});
 			}
 		});
+	}
+
+	private java.awt.MenuBar createUnlockMenuBar() {
+		java.awt.MenuBar menuBar = new java.awt.MenuBar();
+		java.awt.Menu editMenu = new java.awt.Menu("Edit");
+		java.awt.MenuItem unlockItem = new java.awt.MenuItem("Unlock");
+
+		unlockItem.addActionListener(e -> unlock());
+
+		editMenu.add(unlockItem);
+		menuBar.add(editMenu);
+		return menuBar;
 	}
 
 	protected Scene buildScene() {
@@ -360,6 +376,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		}
 
 		updateAccelerators();
+		if (openImageWindow) detachImage();
 
 		getNode().addEventFilter(MoleculeArchiveEvent.MOLECULE_ARCHIVE_EVENT,
 			new EventHandler<MoleculeArchiveEvent>()
@@ -437,6 +454,9 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		tabSet.add(moleculesTab);
 		imagePane = new MarsImagePane(context);
 		imagePane.setSectionFactory(this::createImageSections);
+		imagePane.setWindowActions(this::switchImageWindow, () -> {
+			if (imageWindow != null) imageWindow.toFront();
+		});
 		imageMetadataTab.setImagePane(imagePane);
 		moleculesTab.setImagePane(imagePane);
 		if (moleculesTab.getImagePane() != null) imagePane.setMoleculeOpener(
@@ -516,6 +536,60 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		if (uid != null) imageMetadataTab.setSelectedMetadata(uid);
 	}
 
+	/** Moves the image to its own window, or back to the Image tabs. */
+	private void switchImageWindow() {
+		// It can not be used until then.
+		if (archive == null || archiveLocked.get()) return;
+		if (imageWindow == null) detachImage();
+		else attachImage();
+	}
+
+	private void detachImage() {
+		if (imageWindow != null) return;
+		imagePane.setDetached(true);
+		imageWindow = new MarsImageWindow(imagePane, stage.titleProperty().concat(
+			" - Image"), masker.visibleProperty(), masker.textProperty(),
+			imageWindowBounds, this::switchImageWindow);
+		imageWindow.getScene().getAccelerators().put(KeyCombination.keyCombination(
+			"Shortcut+S"), () -> {
+				if (!archiveLocked.get()) save();
+			});
+		updateAccelerators();
+		// No record was shown yet if the archive was just opened.
+		if (lastRecordTab == null) lastRecordTab = moleculesTab
+			.getSelectedMolecule() != null ? moleculesTab.getTab()
+				: imageMetadataTab.getTab();
+		showImage(lastRecordTab);
+		showImageWindow(imageWindow);
+		imagePane.focusImage();
+	}
+
+	/** Puts the image back in the tab whose selection it shows. */
+	private void attachImage() {
+		closeImageWindow();
+		imagePane.setDetached(false);
+		showImage(tabsContainer.getSelectionModel().getSelectedItem());
+	}
+
+	private void closeImageWindow() {
+		if (imageWindow == null) return;
+		if (imageWindow.getBounds() != null) imageWindowBounds = imageWindow
+			.getBounds();
+		imageWindow.close();
+		imageWindow = null;
+	}
+
+	/** Called once the image is in its window. */
+	protected void showImageWindow(final MarsImageWindow window) {
+		window.show(createUnlockMenuBar());
+	}
+
+	/** Shows what is selected in a tab in the image, if it is one with images. */
+	private void showImage(final Tab tab) {
+		if (tab == imageMetadataTab.getTab()) imageMetadataTab.showImage();
+		else if (tab == moleculesTab.getTab()) moleculesTab.showImage();
+	}
+
 	/**
 	 * Opens a molecule clicked in the image in the Molecules tab, with the zoom,
 	 * position and timepoint shown.
@@ -570,6 +644,8 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 				}
 			};
 			getNode().getScene().getAccelerators().put(hotKeyEntry.getShortcut(), rn);
+			if (imageWindow != null) imageWindow.getScene().getAccelerators().put(
+				hotKeyEntry.getShortcut(), rn);
 		}
 	}
 
@@ -1232,7 +1308,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 				"It has no settings.");
 			final JsonNode imageSettings = MarsImagePane.findSettings(root);
 			final ObjectNode settings = (ObjectNode) root;
-			settings.remove(Arrays.asList("window", "Window",
+			settings.remove(Arrays.asList("window", "Window", "imageWindow",
 				MarsImagePane.SETTINGS_FIELD));
 			for (String tab : new String[] { "metadataTab", "MetadataTab",
 				"moleculesTab", "MoleculesTab" })
@@ -1494,6 +1570,8 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			if (stage.isShowing()) stage.hide();
 			stage.close();
 			
+			closeImageWindow();
+
 			//Remove all references to the archive in all subpanes. Otherwise, there is a memory leak
 			//See issue #75
 			imagePane.setArchive(null);
@@ -1559,6 +1637,36 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			jGenerator.writeFieldName(MarsImagePane.SETTINGS_FIELD);
 			imagePane.settingsToJSON(jGenerator);
 		}, jParser -> imagePane.settingsFromJSON(jParser));
+
+		setJsonField("imageWindow", jGenerator -> {
+			final MarsImageWindow window = imageWindow;
+			final Rectangle2D bounds = window != null && window.getBounds() != null
+				? window.getBounds() : imageWindowBounds;
+			jGenerator.writeObjectFieldStart("imageWindow");
+			jGenerator.writeBooleanField("open", window != null);
+			if (bounds != null) {
+				jGenerator.writeNumberField("x", bounds.getMinX());
+				jGenerator.writeNumberField("y", bounds.getMinY());
+				jGenerator.writeNumberField("width", bounds.getWidth());
+				jGenerator.writeNumberField("height", bounds.getHeight());
+			}
+			jGenerator.writeEndObject();
+		}, jParser -> {
+			final Map<String, Double> bounds = new HashMap<>();
+			while (jParser.nextToken() != JsonToken.END_OBJECT) {
+				final String field = jParser.getCurrentName();
+				final JsonToken value = jParser.nextToken();
+				if ("open".equals(field)) openImageWindow = jParser
+					.getBooleanValue();
+				else if (value.isNumeric()) bounds.put(field, jParser
+					.getDoubleValue());
+				else jParser.skipChildren();
+			}
+			if (bounds.keySet().containsAll(Arrays.asList("x", "y", "width",
+				"height")) && bounds.get("width") > 0 && bounds.get("height") > 0)
+				imageWindowBounds = new Rectangle2D(bounds.get("x"), bounds.get("y"),
+					bounds.get("width"), bounds.get("height"));
+		});
 
 		// Settings of the BigDataViewer windows of earlier versions. They are not
 		// used anymore, but kept when the archive is saved.

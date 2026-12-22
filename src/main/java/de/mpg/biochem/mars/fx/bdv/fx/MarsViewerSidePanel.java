@@ -47,6 +47,7 @@ import de.mpg.biochem.mars.fx.bdv.ImageFilter;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.InterpolationMode;
 import de.mpg.biochem.mars.fx.util.FijiLuts;
+import de.mpg.biochem.mars.fx.util.ScrollPanes;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
@@ -145,6 +146,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		addSection("Display", buildDisplaySection());
 
 		final ScrollPane scrollPane = new ScrollPane(sectionsBox);
+		ScrollPanes.disableCache(scrollPane);
 		scrollPane.setFitToWidth(true);
 		scrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
 		setCenter(scrollPane);

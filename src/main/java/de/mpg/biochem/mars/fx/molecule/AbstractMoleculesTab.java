@@ -561,7 +561,9 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 			filterField.clear();
 		}
 		setSelectedMolecule(UID);
-		((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane).showImageTab();
+		// The tab the user has open is kept if the image is in its own window.
+		if (getImagePane() != null && !getImagePane().isDetached())
+			((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane).showImageTab();
 		return molecule != null && molecule.getUID().equals(UID);
 	}
 

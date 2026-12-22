@@ -90,6 +90,7 @@ import de.mpg.biochem.mars.fx.bdv.ViewerSetup;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.util.FijiLuts;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
@@ -265,6 +266,12 @@ public class MarsViewerFX extends BorderPane {
 	// Drag in progress and last mouse position in render pixels.
 	private DragBehaviour activeDrag;
 	private int mouseX, mouseY;
+	// The window this is in changes when the image is moved to its own window.
+	private Window watchedWindow;
+	private final ChangeListener<Window> windowListener = (ob, o,
+		window) -> watchRenderScale(window);
+	private final ChangeListener<Number> renderScaleListener = (ob, o,
+		n) -> canvasResized();
 	// Between the start and the end of scrolling on a trackpad.
 	private boolean trackpadScrolling = false;
 	private boolean updatingTimeSlider = false;
@@ -325,9 +332,9 @@ public class MarsViewerFX extends BorderPane {
 		canvasPane.widthProperty().addListener((ob, o, n) -> canvasResized());
 		canvasPane.heightProperty().addListener((ob, o, n) -> canvasResized());
 		canvasPane.sceneProperty().addListener((ob, o, scene) -> {
-			if (scene != null) scene.windowProperty().addListener((ob2, o2,
-				window) -> watchRenderScale(window));
-			if (scene != null) watchRenderScale(scene.getWindow());
+			if (o != null) o.windowProperty().removeListener(windowListener);
+			if (scene != null) scene.windowProperty().addListener(windowListener);
+			watchRenderScale(scene == null ? null : scene.getWindow());
 		});
 
 		statsLabel = new Label();
@@ -1256,8 +1263,11 @@ public class MarsViewerFX extends BorderPane {
 	// Size
 
 	private void watchRenderScale(final Window window) {
+		if (watchedWindow != null) watchedWindow.renderScaleXProperty()
+			.removeListener(renderScaleListener);
+		watchedWindow = window;
 		if (window == null) return;
-		window.renderScaleXProperty().addListener((ob, o, n) -> canvasResized());
+		window.renderScaleXProperty().addListener(renderScaleListener);
 		canvasResized();
 	}
 
