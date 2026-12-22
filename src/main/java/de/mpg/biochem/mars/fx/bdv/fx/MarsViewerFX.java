@@ -109,6 +109,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
+import javafx.scene.input.ZoomEvent;
 import javafx.scene.layout.Background;
 import javafx.scene.layout.BackgroundFill;
 import javafx.scene.layout.BorderPane;
@@ -132,8 +133,9 @@ import javafx.stage.Window;
  * {@link PixelBuffer}.
  * <p>
  * Navigation follows a 2D BigDataViewer window, except that dragging with any
- * mouse button pans and nothing rotates: scroll zooms (shift faster, ctrl
- * slower), as do the up and down keys, left and right (shift 10 at a time) and
+ * mouse button pans, as does scrolling on a trackpad, and nothing rotates: the
+ * mouse wheel zooms (shift faster, ctrl slower), as do pinching on a trackpad
+ * and the up and down keys, left and right (shift 10 at a time) and
  * {@code M}/{@code N} (or {@code ]}/{@code [}) step through timepoints and
  * {@code I} steps through the interpolations.
  * <p>
@@ -263,6 +265,8 @@ public class MarsViewerFX extends BorderPane {
 	// Drag in progress and last mouse position in render pixels.
 	private DragBehaviour activeDrag;
 	private int mouseX, mouseY;
+	// Between the start and the end of scrolling on a trackpad.
+	private boolean trackpadScrolling = false;
 	private boolean updatingTimeSlider = false;
 
 	public MarsViewerFX() {
@@ -1351,8 +1355,22 @@ public class MarsViewerFX extends BorderPane {
 			if (click != null) click.run();
 		});
 
+		// Only sent for trackpads, not for mouse wheels.
+		canvasPane.addEventHandler(ScrollEvent.SCROLL_STARTED,
+			e -> trackpadScrolling = true);
+		canvasPane.addEventHandler(ScrollEvent.SCROLL_FINISHED,
+			e -> trackpadScrolling = false);
+
 		canvasPane.addEventHandler(ScrollEvent.SCROLL, e -> {
 			updateMouse(e.getX(), e.getY());
+			// Inertia follows after the end.
+			if ((trackpadScrolling || e.isInertia()) && !e.isShiftDown() && !e
+				.isControlDown())
+			{
+				pan(e.getDeltaX() * outputScale, e.getDeltaY() * outputScale);
+				e.consume();
+				return;
+			}
 			final String name;
 			if (e.isShiftDown() && !e.isControlDown()) name =
 				TransformEventHandler2D.ZOOM_FAST;
@@ -1379,9 +1397,36 @@ public class MarsViewerFX extends BorderPane {
 			e.consume();
 		});
 
+		// Pinching on a trackpad.
+		canvasPane.addEventHandler(ZoomEvent.ZOOM, e -> {
+			updateMouse(e.getX(), e.getY());
+			zoom(e.getZoomFactor());
+			e.consume();
+		});
+
 		canvasPane.addEventHandler(KeyEvent.KEY_PRESSED, e -> {
 			if (handleKey(e)) e.consume();
 		});
+	}
+
+	/** Moves the image by a distance on the canvas. */
+	private void pan(final double dx, final double dy) {
+		final AffineTransform3D transform = state.getViewerTransform();
+		transform.set(transform.get(0, 3) + dx, 0, 3);
+		transform.set(transform.get(1, 3) + dy, 1, 3);
+		state.setViewerTransform(transform);
+	}
+
+	/** Zooms in by a factor, or out if it is below 1, around the mouse. */
+	private void zoom(final double factor) {
+		if (!(factor > 0) || Double.isInfinite(factor)) return;
+		final AffineTransform3D transform = state.getViewerTransform();
+		transform.set(transform.get(0, 3) - mouseX, 0, 3);
+		transform.set(transform.get(1, 3) - mouseY, 1, 3);
+		transform.scale(factor);
+		transform.set(transform.get(0, 3) + mouseX, 0, 3);
+		transform.set(transform.get(1, 3) + mouseY, 1, 3);
+		state.setViewerTransform(transform);
 	}
 
 	private boolean handleKey(final KeyEvent e) {
