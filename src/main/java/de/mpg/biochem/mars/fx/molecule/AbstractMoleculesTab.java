@@ -640,6 +640,18 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 	}
 
 	@Override
+	public void setImagePane(final MarsImagePane imagePane) {
+		if (moleculeCenterPane instanceof AbstractMoleculeCenterPane)
+			((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane).setImagePane(imagePane);
+	}
+
+	@Override
+	public void showImage() {
+		if (moleculeCenterPane instanceof AbstractMoleculeCenterPane)
+			((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane).showImage();
+	}
+
+	@Override
 	public MarsImagePane getImagePane() {
 		return moleculeCenterPane instanceof AbstractMoleculeCenterPane
 			? (((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane).getImagePane()) : null;
@@ -840,7 +852,21 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 				}
 			}
 
-			if (sortedData.size() > 0) {
+			// In the Image tab, keep showing the record of a molecule that was
+			// deleted, for example replaced, instead of jumping to another one.
+			final boolean keepImage = !foundCurrent &&
+				moleculeCenterPane instanceof AbstractMoleculeCenterPane &&
+				((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane)
+					.isImageShown();
+			if (sortedData.size() > 0 && keepImage) {
+				molecule = null;
+				moleculeIndexTable.getSelectionModel().clearSelection();
+				moleculeCenterPane.fireEvent(new MoleculeArchiveUnlockEvent(archive));
+				moleculeCenterPane.fireEvent(new MoleculeSelectionChangedEvent(null));
+				moleculePropertiesPane.fireEvent(new MoleculeSelectionChangedEvent(
+					null));
+			}
+			else if (sortedData.size() > 0) {
 				moleculeIndexTable.getSelectionModel().select(newIndex);
 				moleculeIndexTable.scrollTo(newIndex);
 				molecule = (M) cache.get(moleculeIndexTable.getSelectionModel()

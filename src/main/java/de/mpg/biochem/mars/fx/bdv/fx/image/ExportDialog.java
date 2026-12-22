@@ -271,8 +271,8 @@ class ExportDialog extends Dialog<ButtonType> {
 		final int last = lastT.getValue();
 		final String position = "(" + region.min(0) + ", " + region.min(1) + ", " +
 			region.dimension(0) + "x" + region.dimension(1) + ")";
-		final String title = pane.isMoleculeView() && pane
-			.getSelectedMolecule() != null ? "molecule " + pane.getSelectedMolecule()
+		// The only one shown.
+		final String title = !pane.isAllShown() ? "molecule " + pane.getSelectedMolecule()
 				.getUID() : "metadata " + pane.getMetadataUID() + " " + position;
 
 		final AbstractMoleculeArchiveFxFrame<?, ?> frame =

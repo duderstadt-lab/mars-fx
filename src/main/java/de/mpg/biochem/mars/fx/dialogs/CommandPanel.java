@@ -202,15 +202,29 @@ public final class CommandPanel {
 	}
 
 	/**
-	 * Tells the commands with a panel for this view that it shows another record
-	 * or that another molecule is selected. Must be called on the JavaFX thread.
+	 * Tells the commands with a panel for this view that it shows another record.
+	 * Must be called on the JavaFX thread.
 	 */
 	public static void recordChanged(final Object view) {
+		tell(view, ImageCommand::recordChanged);
+	}
+
+	/**
+	 * Tells the commands with a panel for this view that another molecule of the
+	 * same record is selected. Must be called on the JavaFX thread.
+	 */
+	public static void moleculeChanged(final Object view) {
+		tell(view, ImageCommand::moleculeChanged);
+	}
+
+	private static void tell(final Object view,
+		final Consumer<ImageCommand> change)
+	{
 		for (CommandPanel panel : OPEN)
 			if (panel.view == view && panel.command instanceof ImageCommand)
 				panel.worker.submit(() -> panel.runSafely(() -> {
 					if (panel.closed) return;
-					((ImageCommand) panel.command).recordChanged();
+					change.accept((ImageCommand) panel.command);
 					Platform.runLater(panel::update);
 				}));
 	}

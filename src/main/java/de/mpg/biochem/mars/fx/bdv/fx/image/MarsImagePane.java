@@ -83,13 +83,12 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
 import de.mpg.biochem.mars.molecule.SingleMoleculeArchive;
 import de.mpg.biochem.mars.object.ObjectArchive;
 import javafx.application.Platform;
+import javafx.beans.binding.BooleanBinding;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
-import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableBooleanValue;
-import javafx.beans.value.ObservableValue;
-import javafx.scene.control.ButtonBase;
-import javafx.scene.control.ToggleButton;
+import javafx.scene.control.Tab;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.input.Dragboard;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
@@ -99,8 +98,10 @@ import javafx.scene.paint.Color;
 /**
  * Content of the Image tabs: a JavaFX BigDataViewer display of the Bdv sources
  * of a metadata record, with sections for overlays and tools in its side panel.
- * In the Metadata tab it shows the selected record. In the Molecules tab it
- * shows the record of the selected molecule, centered on the molecule.
+ * An archive window has one, which is in the Image tab that was opened last, see
+ * {@link #showIn}. The Metadata and Molecules tabs only differ in what is
+ * selected there: a record, or a molecule, which is shown in the image of its
+ * record. The view is kept unless something else is selected.
  * <p>
  * The viewer and its threads are created the first time something is shown.
  * Methods must be called on the JavaFX thread, except for those of
@@ -120,7 +121,6 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	public static final Color OVERLAY_COLOR = Color.rgb(255, 204, 0);
 
 	private final Context context;
-	private final boolean moleculeView;
 
 	private MarsViewerFXPane viewerPane;
 	private MarsViewerFX viewer;
@@ -133,7 +133,12 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	private volatile Archive archive;
 	private volatile MarsBdvSources<?> sources;
 	private volatile String metaUID;
+	// Selected in the Molecules tab, may be of another record than the one shown.
 	private volatile Molecule molecule;
+	// The molecule the view was last set for, in the record shown.
+	private String viewedMoleculeUID;
+	// True if a molecule was selected last, false if it was a record.
+	private boolean moleculeShown = false;
 	// The sources shown and those opened for each record, as JSON, to notice
 	// when they are edited.
 	private String shownSources;
@@ -144,26 +149,32 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		false);
 	private final ReadOnlyBooleanWrapper moleculeSelected =
 		new ReadOnlyBooleanWrapper(false);
+	private final CommandHost moleculeHost = new MoleculeHost();
 
 	private ExecutorService loader;
 	private ExecutorService background;
 	private final AtomicLong loadGeneration = new AtomicLong();
 
 	private Consumer<String> moleculeOpener;
-	private Supplier<MarsImagePane> metadataOpener;
-	// Buttons of the tools that can be started from the other Image tab.
-	private final Map<String, ButtonBase> tools = new HashMap<>();
-	// Shown instead of centering on this molecule once the record is loaded.
+	// The tab this is in.
+	private Tab tab;
+	// Of the tools that draw on the image, so only one is used at a time.
+	private final ToggleGroup drawingTools = new ToggleGroup();
+	// What to show once the record is loaded: a view, or else the molecule, or
+	// else all of the image.
 	private View nextView;
-	private String nextViewUID;
+	private boolean centerWhenLoaded = false;
 	// Shown for the next molecule instead of centering on it.
 	private View keptView;
 
 	// Saved with the archive window.
 	private boolean sidePanelVisible = true;
-	private SourceSettings sourceSettings = new SourceSettings();
+	private final SourceSettings sourceSettings = new SourceSettings();
 	private boolean applyingSourceSettings = false;
-	private SharedSettings settings = new SharedSettings();
+	// Settings of the sections and the display options that were changed or
+	// restored, by title. All others are the defaults.
+	private final Map<String, Map<String, String>> settings =
+		new LinkedHashMap<>();
 	// The display options when they were last changed or restored.
 	private Map<String, String> lastDisplay;
 	// Before any stored settings were used.
@@ -174,14 +185,10 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 
 	/**
 	 * @param context the context, for the commands.
-	 * @param moleculeView true for the Molecules tab, false for the Metadata tab.
 	 */
-	public MarsImagePane(final Context context, final boolean moleculeView) {
+	public MarsImagePane(final Context context) {
 		this.context = context;
-		this.moleculeView = moleculeView;
 		sourceSettings.addListener(this::sourceSettingsChanged);
-		settings.addListener(this::settingsChanged);
-		settings.addResetListener(this::settingsReset);
 		setOnDragOver(e -> {
 			if (getRoverFile(e.getDragboard()) != null) e.acceptTransferModes(
 				TransferMode.COPY);
@@ -195,21 +202,6 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		loaded.addListener((ob, o, n) -> {
 			if (viewer != null) viewer.setCommandOverlaysVisible(n);
 		});
-	}
-
-	/**
-	 * Uses the settings of another pane from now on: those of the sources
-	 * (color, LUT, display range, visibility and processing), of the sections and
-	 * the display options. A change in one is made in both. Only the view, the
-	 * tools and the side panel are separate. Must be
-	 * called before anything is shown.
-	 */
-	public void shareSettings(final MarsImagePane other) {
-		sourceSettings = other.sourceSettings;
-		sourceSettings.addListener(this::sourceSettingsChanged);
-		settings = other.settings;
-		settings.addListener(this::settingsChanged);
-		settings.addResetListener(this::settingsReset);
 	}
 
 	/**
@@ -231,52 +223,20 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		this.moleculeOpener = moleculeOpener;
 	}
 
-	/**
-	 * Sets what opens the record shown here in the Image tab of the metadata
-	 * records, with the same view. It returns that pane, or null if it could not
-	 * be opened.
-	 */
-	public void setMetadataOpener(final Supplier<MarsImagePane> metadataOpener) {
-		this.metadataOpener = metadataOpener;
-	}
-
-	/** Registers a tool for {@link #startInMetadata}, by the text of its button. */
-	void addTool(final ButtonBase button) {
-		tools.put(button.getText(), button);
-	}
-
-	/** Switches to the Image tab of the metadata records and starts a tool. */
-	void startInMetadata(final String tool) {
-		final MarsImagePane target = metadataOpener == null ? null : metadataOpener
-			.get();
-		if (target != null) target.startWhenLoaded(tool);
-	}
-
-	private void startWhenLoaded(final String tool) {
-		if (loaded.get()) {
-			start(tool);
-			return;
+	/** Moves this to an Image tab, unless it is already there. */
+	public void showIn(final Tab newTab) {
+		if (tab != newTab) {
+			if (tab != null) tab.setContent(null);
+			tab = newTab;
+			newTab.setContent(this);
+			checkRecord = true;
 		}
-		final String uid = metaUID;
-		loaded.addListener(new ChangeListener<Boolean>() {
-
-			@Override
-			public void changed(final ObservableValue<? extends Boolean> ob,
-				final Boolean o, final Boolean n)
-			{
-				loaded.removeListener(this);
-				// After the view is set.
-				if (n && uid != null && uid.equals(metaUID)) Platform.runLater(
-					() -> start(tool));
-			}
-		});
+		setRendering(true);
 	}
 
-	private void start(final String tool) {
-		final ButtonBase button = tools.get(tool);
-		if (button instanceof ToggleButton) ((ToggleButton) button).setSelected(
-			true);
-		else if (button != null) button.fire();
+	/** True if this was last moved to this tab. */
+	public boolean isIn(final Tab tab) {
+		return this.tab == tab;
 	}
 
 	// ---------------------------------------------------------------------
@@ -293,7 +253,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		archive = newArchive == null ? null : new Archive(newArchive);
 	}
 
-	/** Pauses rendering while the tab is not selected. */
+	/** Pauses rendering while this can not be seen. */
 	public void setRendering(final boolean rendering) {
 		this.rendering = rendering;
 		if (viewer != null) viewer.setRendering(rendering);
@@ -312,96 +272,147 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		// closing archive window from creating a new viewer).
 		if (archive == null || (metadata == null && viewer == null)) return;
 		createViewer();
+		moleculeShown = false;
 		if (metadata == null) showNothing(null);
 		else showRecord(metadata);
-		sections.forEach(ImageSection::recordChanged);
-	}
-
-	/** Shows a molecule in the image of its record, or nothing if it is null. */
-	public void showMolecule(final Molecule newMolecule) {
-		if (archive == null || (newMolecule == null && viewer == null)) return;
-		createViewer();
-
-		final boolean sameMolecule = newMolecule != null && molecule != null &&
-			newMolecule.getUID().equals(molecule.getUID());
-		final View kept = keptView;
-		keptView = null;
-		molecule = newMolecule;
-		moleculeSelected.set(newMolecule != null);
-		if (newMolecule == null) showNothing(null);
-		else {
-			boolean loading = false;
-			if (checkRecord || !newMolecule.getMetadataUID().equals(metaUID)) {
-				final MarsMetadata metadata = archive.get().getMetadata(newMolecule
-					.getMetadataUID());
-				if (metadata == null) showNothing(
-					"The metadata record of this molecule is not in the archive.");
-				else loading = showRecord(metadata);
-			}
-			// Otherwise centered, or shown with the kept view, once loaded.
-			if (loading && kept != null) {
-				nextView = kept;
-				nextViewUID = newMolecule.getUID();
-			}
-			else if (!loading && kept != null) viewer.showView(kept);
-			else if (!loading && !sameMolecule) {
-				centerOnMolecule();
-				if (loaded.get()) CommandPanel.recordChanged(this);
-			}
-		}
-		sections.forEach(ImageSection::recordChanged);
+		selectedMoleculeViewed();
+		selectionChanged();
 	}
 
 	/**
-	 * Shows the next molecule with the zoom, position and timepoint of a view,
-	 * instead of centering on it first, which would be drawn before
-	 * {@link #continueFrom} shows the view.
+	 * Selects a molecule and shows it in the image of its record. The record
+	 * shown is kept if it is null.
+	 */
+	public void showMolecule(final Molecule newMolecule) {
+		if (archive == null || (newMolecule == null && viewer == null)) return;
+		createViewer();
+		moleculeShown = true;
+
+		final View kept = keptView;
+		keptView = null;
+		final String oldUID = getSelectedUID();
+		molecule = newMolecule;
+		final String recordUID = newMolecule == null ? metaUID : newMolecule
+			.getMetadataUID();
+		boolean loading = recordUID != null && !loaded.get();
+		if (recordUID != null && (checkRecord || !recordUID.equals(metaUID))) {
+			final MarsMetadata metadata = archive.get().getMetadata(recordUID);
+			if (metadata != null) loading = showRecord(metadata);
+			else {
+				showNothing(newMolecule == null ? null
+					: "The metadata record of this molecule is not in the archive.");
+				loading = false;
+			}
+		}
+		if (newMolecule == null) viewedMoleculeUID = null;
+		else if (!newMolecule.getUID().equals(viewedMoleculeUID)) {
+			viewedMoleculeUID = newMolecule.getUID();
+			if (loading) {
+				nextView = kept;
+				centerWhenLoaded = true;
+			}
+			else if (kept != null) viewer.showView(kept);
+			else centerOnMolecule();
+		}
+		selectionChanged();
+		tellCommands(oldUID);
+	}
+
+	/**
+	 * Sets the molecule selected in the Molecules tab while this shows what is
+	 * selected in the Metadata tab. The view and the record are kept.
+	 */
+	public void setSelectedMolecule(final Molecule newMolecule) {
+		if (newMolecule == molecule) return;
+		final String oldUID = getSelectedUID();
+		molecule = newMolecule;
+		if (keptView != null || rendering) selectedMoleculeViewed();
+		if (archive == null || viewer == null) return;
+		// Otherwise done when this is shown again.
+		if (rendering) selectionChanged();
+		else updateSelected();
+		tellCommands(oldUID);
+	}
+
+	/**
+	 * The selected molecule is already in the image, so the view does not move to
+	 * it when the user goes to the Molecules tab.
+	 */
+	private void selectedMoleculeViewed() {
+		final String uid = getSelectedUID();
+		if (uid != null) viewedMoleculeUID = uid;
+	}
+
+	private void selectionChanged() {
+		updateSelected();
+		sections.forEach(ImageSection::recordChanged);
+	}
+
+	/** Shows which record and molecule are selected. */
+	private void updateSelected() {
+		final Molecule selected = getSelectedMolecule();
+		moleculeSelected.set(selected != null);
+		if (viewer == null) return;
+		viewer.setTitle(metaUID == null ? "" : "Metadata " + shortUID(metaUID) +
+			(selected == null ? "" : "   Molecule " + shortUID(selected
+				.getUID())));
+	}
+
+	/** The start of a UID, as in the labels of molecules. */
+	static String shortUID(final String uid) {
+		return uid.substring(0, Math.min(6, uid.length()));
+	}
+
+	private String getSelectedUID() {
+		final Molecule selected = getSelectedMolecule();
+		return selected == null ? null : selected.getUID();
+	}
+
+	/** Once the record is loaded, they are told that it changed. */
+	private void tellCommands(final String oldUID) {
+		final String uid = getSelectedUID();
+		if (loaded.get() && uid != null && !uid.equals(oldUID)) CommandPanel
+			.moleculeChanged(this);
+	}
+
+	/**
+	 * Keeps the zoom, position and timepoint of a view for the next molecule
+	 * selected, instead of centering on it, or not if it is null.
 	 */
 	public void keepView(final View view) {
 		keptView = view;
 	}
 
+	/** The view, or null if there is no viewer yet. */
+	public View getView() {
+		return viewer == null ? null : viewer.getView();
+	}
+
+	/** Lets the image react to keys once the table of records took the focus. */
+	public void focusImage() {
+		final MarsViewerFX current = viewer;
+		if (current != null) Platform.runLater(current::focusImage);
+	}
+
 	/**
-	 * Shows the zoom, position and timepoint of a view instead of centering on
-	 * the molecule, and the overlays that are shown in another pane, for all
-	 * molecules. Called after the molecule clicked there is shown here. In the
-	 * Image tab of the metadata records only the view is shown, of the record.
-	 *
-	 * @param other the pane where the molecule was clicked, may be this one.
-	 * @param view what it showed at that time.
+	 * True if the overlays show all molecules of the record: if the user wants
+	 * that, or if none of them is selected.
 	 */
-	public void continueFrom(final MarsImagePane other, final View view) {
-		keptView = null;
-		final String uid = getShownUID();
-		if (viewer == null || uid == null) return;
-		if (loaded.get()) viewer.showView(view);
-		else {
-			nextView = view;
-			nextViewUID = uid;
-		}
-		if (other != this && moleculeView) for (ImageSection section : sections)
-			other.sections.stream().filter(s -> s.getTitle().equals(section
-				.getTitle())).findFirst().ifPresent(s -> showSameOverlay(s, section));
-		// After the table of molecules, which takes the focus later.
-		final MarsViewerFX viewer = this.viewer;
-		Platform.runLater(viewer::focusImage);
+	public boolean isAllShown() {
+		return locationSection == null || locationSection.isAllSelected() ||
+			getSelectedMolecule() == null;
 	}
 
-	private String getShownUID() {
-		if (!moleculeView) return metaUID;
-		return molecule == null ? null : molecule.getUID();
+	/** Shows all molecules of the record from now on. */
+	public void showAll() {
+		if (locationSection != null) locationSection.selectAll();
 	}
 
-	/** Switches on what is switched on in {@code from}, for all molecules. */
-	private static void showSameOverlay(final ImageSection from,
-		final ImageSection to)
-	{
-		if (!(from instanceof MoleculeOverlaySection) ||
-			!((MoleculeOverlaySection<?>) from).isShown()) return;
-		final Map<String, String> settings = from.getSettings();
-		settings.values().removeIf(value -> !"true".equals(value));
-		settings.put("all", "true");
-		to.setSettings(settings);
+	/** Works out again what the overlays show. */
+	void refreshOverlays() {
+		for (ImageSection section : sections)
+			if (section instanceof MoleculeOverlaySection)
+				((MoleculeOverlaySection<?>) section).refresh();
 	}
 
 	/** What a click on the overlays does, or null if no molecule is there. */
@@ -417,14 +428,16 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			if (hit != null && (nearest == null || hit.distance < nearest.distance))
 				nearest = hit;
 		}
-		if (nearest == null || molecule != null && molecule.getUID().equals(
-			nearest.uid)) return null;
+		// It is already open.
+		if (nearest == null || moleculeShown && nearest.uid.equals(
+			getSelectedUID())) return null;
 		final String uid = nearest.uid;
 		return () -> moleculeOpener.accept(uid);
 	}
 
 	private void showNothing(final String message) {
 		nextView = null;
+		viewedMoleculeUID = null;
 		loadGeneration.incrementAndGet();
 		metaUID = null;
 		shownSources = null;
@@ -458,8 +471,11 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		final boolean sameRecord = metadata.getUID().equals(metaUID);
 		if (sameRecord && newSources.equals(shownSources)) return !loaded.get();
 
+		// The view is kept if only the sources were edited.
+		nextView = sameRecord && loaded.get() ? viewer.getView() : null;
+		if (nextView == null) viewedMoleculeUID = null;
+		centerWhenLoaded = false;
 		loaded.set(false);
-		nextView = null;
 		// Sources are cached by record, so edited ones must be opened again.
 		final String opened = openedSources.get(metadata.getUID());
 		if (opened != null && !opened.equals(newSources)) closeSources();
@@ -491,14 +507,14 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 				Platform.runLater(() -> {
 					if (generation != loadGeneration.get()) return;
 					viewer.setMessage(null);
-					// They may have been changed in the other tab meanwhile.
+					// They may have been imported meanwhile.
 					applySourceSettings(viewer);
 					loaded.set(true);
 					storeSourceSettings(false);
 					// One view, so that no other one is drawn before it.
-					if (nextView != null && nextViewUID.equals(getShownUID())) viewer
-						.showView(nextView);
-					else if (!centerOnMolecule()) viewer.setFullView();
+					if (nextView != null) viewer.showView(nextView);
+					else if (!centerWhenLoaded || !centerOnMolecule()) viewer
+						.setFullView();
 					nextView = null;
 					CommandPanel.recordChanged(this);
 				});
@@ -519,8 +535,11 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		return true;
 	}
 
-	/** Centers the view on the selected molecule, if its position is known. */
-	/** @return false if the position of the molecule is not known. */
+	/**
+	 * Centers the view on the selected molecule.
+	 *
+	 * @return false if the position of the molecule is not known.
+	 */
 	boolean centerOnMolecule() {
 		final double[] position = getMoleculePosition();
 		if (position == null) return false;
@@ -531,8 +550,9 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 
 	/** Position of the selected molecule, or null if it is not known. */
 	double[] getMoleculePosition() {
-		if (!moleculeView || !loaded.get() || molecule == null ||
-			locationSection == null) return null;
+		final Molecule molecule = getSelectedMolecule();
+		if (!loaded.get() || molecule == null || locationSection == null)
+			return null;
 		// DNAs, objects and arches first, then the X and Y columns.
 		double[] position = null;
 		for (ImageSection section : sections)
@@ -559,7 +579,6 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			if (Platform.isFxApplicationThread()) displayEdited();
 			else Platform.runLater(this::displayEdited);
 		});
-		viewer.setTitle(moleculeView ? "Molecule View" : "Image View");
 		viewer.setRendering(rendering);
 		viewer.setClickFinder(this::findClick);
 		viewer.setCommandOverlaysVisible(false);
@@ -578,7 +597,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		if (archive.isObject()) sections.add(new ObjectSection(this));
 		if (archive.isDna()) sections.add(new DnaSection(this));
 		sections.addAll(sectionFactory.apply(this));
-		locationSection = new LocationSection(this, moleculeView);
+		locationSection = new LocationSection(this);
 		sections.add(locationSection);
 		sections.add(new ToolsSection(this, new ArrayList<>(sections)));
 		for (ImageSection section : sections) {
@@ -596,7 +615,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		nextView = null;
 		sections.forEach(ImageSection::dispose);
 		sections.clear();
-		tools.clear();
+		drawingTools.getToggles().clear();
 		locationSection = null;
 		if (viewer != null) {
 			viewerPane.closeBottomPanel();
@@ -612,6 +631,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		background = null;
 		metaUID = null;
 		molecule = null;
+		viewedMoleculeUID = null;
+		moleculeShown = false;
 		shownSources = null;
 		checkRecord = true;
 		moleculeSelected.set(false);
@@ -658,8 +679,9 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		return archive;
 	}
 
-	public boolean isMoleculeView() {
-		return moleculeView;
+	/** For the buttons of tools that draw on the image: only one is on. */
+	public ToggleGroup getDrawingTools() {
+		return drawingTools;
 	}
 
 	/** True while sources are shown. */
@@ -667,6 +689,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		return loaded.getReadOnlyProperty();
 	}
 
+	/** True while a molecule of the record shown is selected. */
 	public ReadOnlyBooleanProperty moleculeSelectedProperty() {
 		return moleculeSelected.getReadOnlyProperty();
 	}
@@ -725,7 +748,9 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 
 	@Override
 	public Molecule getSelectedMolecule() {
-		return molecule;
+		final Molecule selected = molecule;
+		return selected != null && selected.getMetadataUID() != null && selected
+			.getMetadataUID().equals(metaUID) ? selected : null;
 	}
 
 	@Override
@@ -797,13 +822,43 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		return loaded;
 	}
 
+	/**
+	 * Shows the panels of commands for the selected molecule, which can only be
+	 * used while a molecule of the record shown is selected.
+	 */
+	CommandHost getMoleculeHost() {
+		return moleculeHost;
+	}
+
+	private final class MoleculeHost implements CommandHost {
+
+		private final BooleanBinding ready = loaded.and(moleculeSelected);
+
+		@Override
+		public void showPanel(final Region panel, final Runnable closed) {
+			MarsImagePane.this.showPanel(panel, closed);
+		}
+
+		@Override
+		public void closePanel(final Region panel) {
+			MarsImagePane.this.closePanel(panel);
+		}
+
+		@Override
+		public void fitPanel(final Region panel) {
+			MarsImagePane.this.fitPanel(panel);
+		}
+
+		@Override
+		public ObservableBooleanValue readyProperty() {
+			return ready;
+		}
+	}
+
 	// ---------------------------------------------------------------------
 	// Settings
 
-	/**
-	 * Adds a listener that is called when the user changes source settings, here
-	 * or in a pane that shares them.
-	 */
+	/** Adds a listener that is called when the user changes source settings. */
 	public void addSourceSettingsEditListener(final Runnable listener) {
 		sourceSettings.addEditListener(listener);
 	}
@@ -877,17 +932,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 
 	/** Called by a section when the user changed its settings. */
 	void sectionEdited(final String title, final Map<String, String> changed) {
-		settings.put(this, title, changed);
-	}
-
-	/** Makes changes made in the other Image tab here too. */
-	private void settingsChanged(final Object source, final String title,
-		final Map<String, String> changed)
-	{
-		if (source == this) return;
-		if (DISPLAY.equals(title)) applyDisplay(changed);
-		else for (ImageSection section : sections)
-			if (section.getTitle().equals(title)) section.setSettings(changed);
+		if (!changed.isEmpty()) settings.computeIfAbsent(title,
+			k -> new LinkedHashMap<>()).putAll(changed);
 	}
 
 	/** Uses the defaults for all settings that are not stored. */
@@ -961,7 +1007,9 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 					sectionValues.put(section.getKey(), values);
 				});
 		}
-		settings.replaceAll(sectionValues);
+		settings.clear();
+		settings.putAll(sectionValues);
+		settingsReset();
 		if (!sources.isEmpty()) sourceSettings.edit(sources);
 	}
 
@@ -1002,7 +1050,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 				.put(name, value);
 		});
 		lastDisplay = now;
-		settings.put(this, DISPLAY, changed);
+		sectionEdited(DISPLAY, changed);
 	}
 
 	private void applyDisplay(final Map<String, String> display) {
@@ -1026,47 +1074,28 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	}
 
 	/**
-	 * Writes the settings of this tab as a JSON object: whether the side panel is
-	 * shown. Those shared by the Image tabs are written by
-	 * {@link #settingsToJSON}.
-	 */
-	public void toJSON(final JsonGenerator jGenerator) throws IOException {
-		jGenerator.writeStartObject();
-		jGenerator.writeBooleanField("sidePanel", sidePanelVisible);
-		jGenerator.writeEndObject();
-	}
-
-	/**
-	 * Restores the settings written by {@link #toJSON}, and by earlier versions,
-	 * which wrote the shared settings there too.
+	 * Restores the settings written for each Image tab by earlier versions, which
+	 * include those written by {@link #settingsToJSON} now.
 	 */
 	public void fromJSON(final JsonParser jParser) throws IOException {
-		while (jParser.nextToken() != JsonToken.END_OBJECT) {
-			final String field = jParser.getCurrentName();
-			jParser.nextToken();
-			if ("sidePanel".equals(field)) {
-				sidePanelVisible = jParser.getBooleanValue();
-				if (viewerPane != null) viewerPane.setSidePanelVisible(
-					sidePanelVisible);
-			}
-			else if (!readSetting(field, jParser)) jParser.skipChildren();
-		}
+		settingsFromJSON(jParser);
 	}
 
 	/**
-	 * Writes the settings shared by the Image tabs of the window as a JSON
-	 * object: those of the sources, the sections and the display options.
+	 * Writes the settings as a JSON object: those of the sources, the sections
+	 * and the display options, and whether the side panel is shown.
 	 */
 	public void settingsToJSON(final JsonGenerator jGenerator)
 		throws IOException
 	{
 		jGenerator.writeStartObject();
+		jGenerator.writeBooleanField("sidePanel", sidePanelVisible);
 		jGenerator.writeArrayFieldStart("sources");
 		for (SourceDisplaySettings settings : sourceSettings.getAll())
 			settings.toJSON(jGenerator);
 		jGenerator.writeEndArray();
 		jGenerator.writeObjectFieldStart("sections");
-		for (Map.Entry<String, Map<String, String>> section : settings.getAll()
+		for (Map.Entry<String, Map<String, String>> section : settings
 			.entrySet())
 		{
 			jGenerator.writeObjectFieldStart(section.getKey());
@@ -1097,6 +1126,12 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			sourceSettings.putAll(restored);
 			return true;
 		}
+		if ("sidePanel".equals(field)) {
+			sidePanelVisible = jParser.getBooleanValue();
+			if (viewerPane != null) viewerPane.setSidePanelVisible(
+				sidePanelVisible);
+			return true;
+		}
 		if (!"sections".equals(field)) return false;
 		while (jParser.nextToken() != JsonToken.END_OBJECT) {
 			final String title = jParser.getCurrentName();
@@ -1107,7 +1142,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 				jParser.nextToken();
 				values.put(name, jParser.getText());
 			}
-			settings.put(this, title, values);
+			sectionEdited(title, values);
 		}
 		for (ImageSection section : sections)
 			section.setSettings(settings.get(section.getTitle()));

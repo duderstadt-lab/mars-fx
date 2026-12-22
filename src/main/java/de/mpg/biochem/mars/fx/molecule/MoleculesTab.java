@@ -69,8 +69,20 @@ public interface MoleculesTab<C extends MoleculeSubPane, O extends MoleculeSubPa
 		return false;
 	}
 
-	/** The content of the Image tab, or null if there is none. */
+	/**
+	 * Sets the image to show in the Image tab. It is shared with the Metadata
+	 * tab, so it is only here after {@link #showImage}.
+	 */
+	public default void setImagePane(final MarsImagePane imagePane) {}
+
+	/** The image shown in the Image tab, or null if there is no such tab. */
 	public default MarsImagePane getImagePane() {
 		return null;
 	}
+
+	/**
+	 * Moves the image to the Image tab, if that is open, and shows the selected
+	 * molecule. Called when the user opens this tab.
+	 */
+	public default void showImage() {}
 }

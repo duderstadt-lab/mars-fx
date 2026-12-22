@@ -73,7 +73,6 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
 import de.mpg.biochem.mars.table.MarsTable;
 import de.mpg.biochem.mars.util.LogBuilder;
 import de.mpg.biochem.mars.util.MarsMath;
-import javafx.application.Platform;
 
 /**
  * Finds the location of vertically aligned DNA molecules within the specified
@@ -380,7 +379,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 			
 			archive.getWindow().unlock();
 			final String lastUID = uids.get(uids.size() - 1);
-			Platform.runLater(() -> ((AbstractMoleculeArchiveFxFrame) archive.getWindow()).getMoleculesTab().setSelectedMolecule(lastUID));
+			((AbstractMoleculeArchiveFxFrame) archive.getWindow()).showNewMolecules(lastUID);
 		}
 	}
 	

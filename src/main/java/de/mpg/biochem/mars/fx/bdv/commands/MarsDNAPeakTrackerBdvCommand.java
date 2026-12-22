@@ -658,7 +658,12 @@ Initializable, Previewable, RegionCommand
 		regionSelector.cancel();
 		interval = RegionSelector.getDefaultRegion(bdvView);
 		bdvView.repaintOverlays();
-		selectRegion();
+		if (bdvView.getSelectedMolecule() != null) selectRegion();
+	}
+
+	@Override
+	public void moleculeChanged() {
+		recordChanged();
 	}
 
 	@Override

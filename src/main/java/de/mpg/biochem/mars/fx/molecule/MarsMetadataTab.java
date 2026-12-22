@@ -47,17 +47,28 @@ public interface MarsMetadataTab<C extends MetadataSubPane, O extends MetadataSu
 	
 
 	/**
-	 * Selects a record and opens its Image tab. Clears the search if it hides the
-	 * record.
+	 * Selects a record. Clears the search if it hides the record.
 	 *
 	 * @return false if there is no such record.
 	 */
-	public default boolean openImage(String UID) {
+	public default boolean setSelectedMetadata(final String UID) {
 		return false;
 	}
 
-	/** The content of the Image tab, or null if there is none. */
+	/**
+	 * Sets the image to show in the Image tab. It is shared with the Molecules
+	 * tab, so it is only here after {@link #showImage}.
+	 */
+	public default void setImagePane(final MarsImagePane imagePane) {}
+
+	/** The image shown in the Image tab, or null if there is no such tab. */
 	public default MarsImagePane getImagePane() {
 		return null;
 	}
+
+	/**
+	 * Moves the image to the Image tab, if that is open, and shows the selected
+	 * record. Called when the user opens this tab.
+	 */
+	public default void showImage() {}
 }

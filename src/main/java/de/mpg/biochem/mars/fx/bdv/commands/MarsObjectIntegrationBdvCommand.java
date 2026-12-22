@@ -226,7 +226,13 @@ Initializable, Previewable, ImageCommand
 	@Override
 	public void recordChanged() {
 		SourceChoices.update(this, bdvView);
-		objectUID = bdvView.getSelectedMolecule().getUID();
+		moleculeChanged();
+	}
+
+	@Override
+	public void moleculeChanged() {
+		final Molecule selected = bdvView.getSelectedMolecule();
+		if (selected != null) objectUID = selected.getUID();
 	}
 
 	@Override

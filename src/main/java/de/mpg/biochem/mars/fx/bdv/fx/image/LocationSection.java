@@ -89,7 +89,7 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 
 		/** The start of the UID. */
 		String getLabel() {
-			return uid.substring(0, Math.min(6, uid.length()));
+			return MarsImagePane.shortUID(uid);
 		}
 	}
 
@@ -106,12 +106,8 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 	private String lutName;
 	private Color[] lut;
 
-	/**
-	 * @param showCircle true to show the selected molecule from the start.
-	 */
-	LocationSection(final MarsImagePane pane, final boolean showCircle) {
+	LocationSection(final MarsImagePane pane) {
 		super(pane, "Location");
-		final boolean perMolecule = pane.isMoleculeView();
 
 		updateColumns();
 		choice("t", tColumn, () -> {
@@ -131,14 +127,16 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		oldSetting("rainbow", value -> colors.setValue(Boolean.parseBoolean(value)
 			? "Spectrum" : SINGLE_COLOR));
 
-		show = checkBox("show", "Show", showCircle, this::refresh);
+		show = checkBox("show", "Show", true, this::refresh);
 		show.setTooltip(new Tooltip(
 			"Circle and label each molecule where it is in the timepoint shown. DNAs, objects and arches only get a label."));
 		track = checkBox("track", "Track", false, this::refresh);
 		track.setTooltip(new Tooltip(
 			"Draw the path of each molecule from the X and Y columns"));
-		all = checkBox("all", "All molecules", false, this::refresh);
-		all.setTooltip(new Tooltip("Show all molecules of this record"));
+		all = checkBox("all", "All molecules", false,
+			pane::refreshOverlays);
+		all.setTooltip(new Tooltip(
+			"Show all molecules of this record, also with their DNAs, objects and other shapes. They are always shown while none is selected."));
 		colors.getItems().add(SINGLE_COLOR);
 		colors.getItems().addAll(FijiLuts.names());
 		// Only if it is installed, it is not one of ImageJ's own.
@@ -163,7 +161,7 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		row(grid, "X", xColumn);
 		row(grid, "Y", yColumn);
 		grid.addRow(grid.getRowCount(), show, track);
-		if (perMolecule) wideRow(grid, all);
+		wideRow(grid, all);
 		// Not as wide as the longest LUT name, so the color button fits.
 		colors.setPrefWidth(80);
 		color.setMinWidth(Region.USE_PREF_SIZE);
@@ -172,12 +170,11 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		colorBox.setAlignment(Pos.CENTER_LEFT);
 		row(grid, "Color", colorBox);
 		row(grid, "Radius", radius);
-		if (perMolecule) {
-			row(grid, "Scale factor", magnification);
-			final Button center = new Button("Center on molecule");
-			center.setOnAction(e -> pane.centerOnMolecule());
-			wideRow(grid, center);
-		}
+		row(grid, "Scale factor", magnification);
+		final Button center = new Button("Center on molecule");
+		center.disableProperty().bind(pane.moleculeSelectedProperty().not());
+		center.setOnAction(e -> pane.centerOnMolecule());
+		wideRow(grid, center);
 	}
 
 	@Override
@@ -231,11 +228,29 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		show.setSelected(shown);
 	}
 
+	boolean isAllSelected() {
+		return all.isSelected();
+	}
+
+	void selectAll() {
+		all.setSelected(true);
+	}
+
 	/** Shows the molecules of the record, for example after they were added. */
 	void showMolecules() {
 		updateColumns();
-		if (show.isSelected()) refresh();
-		else show.setSelected(true);
+		final boolean anyShown = pane.getSections().stream().anyMatch(
+			s -> s != this && s instanceof MoleculeOverlaySection &&
+				((MoleculeOverlaySection<?>) s).isShown());
+		if (!anyShown) show.setSelected(true);
+		if (all.isSelected()) pane.refreshOverlays();
+		else selectAll();
+	}
+
+	/** The other sections show all molecules too. */
+	@Override
+	protected void settingsRestored() {
+		pane.refreshOverlays();
 	}
 
 	private void positionChanged() {
@@ -304,11 +319,6 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 	@Override
 	protected boolean isShown() {
 		return show.isSelected() || track.isSelected();
-	}
-
-	@Override
-	protected boolean isAllShown() {
-		return !pane.isMoleculeView() || all.isSelected();
 	}
 
 	@Override

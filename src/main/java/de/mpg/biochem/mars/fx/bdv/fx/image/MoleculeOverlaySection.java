@@ -96,7 +96,9 @@ public abstract class MoleculeOverlaySection<T> extends ImageSection implements
 	protected abstract boolean isShown();
 
 	/** True if all molecules of the record are drawn. */
-	protected abstract boolean isAllShown();
+	protected final boolean isAllShown() {
+		return pane.isAllShown();
+	}
 
 	/**
 	 * Works out what to draw for a molecule, or null for nothing. The function

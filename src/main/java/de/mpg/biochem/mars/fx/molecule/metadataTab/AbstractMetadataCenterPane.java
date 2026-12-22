@@ -108,10 +108,10 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 
 		imageTab = new Tab();
 		imageTab.setText("Image");
-		imagePane = new MarsImagePane(context, false);
-		imageTab.setContent(imagePane);
-		imageTab.selectedProperty().addListener((ob, o, selected) -> imagePane
-			.setRendering(selected));
+		imageTab.selectedProperty().addListener((ob, o, selected) -> {
+			if (!selected && imagePane != null && imagePane.isIn(imageTab)) imagePane
+				.setRendering(false);
+		});
 		tabPane.getTabs().add(imageTab);
 
 		logTab = new Tab();
@@ -154,7 +154,6 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 						marsMetadataDashboardPane.fireEvent(
 							new InitializeMoleculeArchiveEvent(e.getArchive()));
 						if (e.getArchive() == null) marsMetadata = null;
-						imagePane.setArchive(e.getArchive());
 						e.consume();
 					}
 				}
@@ -162,16 +161,30 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 
 		tabPane.getSelectionModel().selectedItemProperty().addListener((ov, oldTab,
 			newTab) -> {
-			refreshSelectedTab();
+			if (newTab == imageTab) showImage();
+			else refreshSelectedTab();
 		});
 	}
 
-	public void showImageTab() {
-		tabPane.getSelectionModel().select(imageTab);
+	/** Sets the image to show in the Image tab, shared with the other tab. */
+	public void setImagePane(final MarsImagePane imagePane) {
+		this.imagePane = imagePane;
 	}
 
 	public MarsImagePane getImagePane() {
 		return imagePane;
+	}
+
+	private boolean isImageTabOpen() {
+		// Unlike Tab.isSelected(), already set when the listeners are called.
+		return tabPane.getSelectionModel().getSelectedItem() == imageTab;
+	}
+
+	/** Moves the image here and shows what is selected, if its tab is open. */
+	public void showImage() {
+		if (imagePane == null || !isImageTabOpen()) return;
+		imagePane.showIn(imageTab);
+		imagePane.showMetadata(marsMetadata);
 	}
 
 	public void refreshSelectedTab() {
@@ -180,7 +193,9 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 
 		// Only loads what changed, for example if the Bdv sources were edited.
 		if (selectedTab.equals(imageTab)) {
-			imagePane.showMetadata(marsMetadata);
+			// Unless it shows the molecule selected in the other tab.
+			if (imagePane != null && imagePane.isIn(imageTab)) imagePane
+				.showMetadata(marsMetadata);
 			return;
 		}
 
@@ -216,10 +231,12 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 			marsMetadataDashboardPane.toJSON(jGenerator);
 		}, jParser -> marsMetadataDashboardPane.fromJSON(jParser));
 
-		setJsonField("imageViewer", jGenerator -> {
-			jGenerator.writeFieldName("imageViewer");
-			imagePane.toJSON(jGenerator);
-		}, jParser -> imagePane.fromJSON(jParser));
+		// Before the Image tabs shared one image, whose settings the archive window
+		// saves.
+		setJsonField("imageViewer", null, jParser -> {
+			if (imagePane != null) imagePane.fromJSON(jParser);
+			else jParser.skipChildren();
+		});
 
 		/*
 		 * 

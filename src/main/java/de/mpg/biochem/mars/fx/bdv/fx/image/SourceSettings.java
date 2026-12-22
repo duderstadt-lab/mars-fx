@@ -38,8 +38,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import de.mpg.biochem.mars.fx.bdv.SourceDisplaySettings;
 
 /**
- * Color, LUT, display range and visibility of sources by name. Shared by the
- * Image tabs of an archive window, so a change in one is shown in the other.
+ * Color, LUT, display range and visibility of sources by name, for all records
+ * of an archive window.
  */
 class SourceSettings {
 

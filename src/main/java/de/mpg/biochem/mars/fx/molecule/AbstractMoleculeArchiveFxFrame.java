@@ -73,7 +73,6 @@ import org.scijava.ui.UIService;
 
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 
-import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
 import de.mpg.biochem.mars.fx.bdv.fx.image.ImageSection;
 import de.mpg.biochem.mars.fx.bdv.fx.image.MarsImagePane;
 import de.mpg.biochem.mars.fx.event.DashboardChangedEvent;
@@ -182,6 +181,11 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 
 	protected I imageMetadataTab;
 	protected M moleculesTab;
+
+	/** Shown in the Image tab of the metadata records or of the molecules. */
+	protected MarsImagePane imagePane;
+	// The one of these two tabs that was opened last.
+	private Tab lastRecordTab;
 	protected SettingsTab settingsTab;
 
 	protected boolean windowStateLoaded = false;
@@ -329,6 +333,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		// Now add tabs to container
 		tabSet.forEach(maTab -> tabsContainer.getTabs().add(maTab.getTab()));
 
+		imagePane.setArchive(archive);
 		fireEvent(new InitializeMoleculeArchiveEvent(archive));
 
 		borderPane.setCenter(tabsContainer);
@@ -399,9 +404,8 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		getNode().addEventFilter(DashboardChangedEvent.DASHBOARD_CHANGED,
 			markDirty::handle);
 
-		// Colors, LUTs and display ranges in the Image tabs, which are shared.
-		if (imageMetadataTab.getImagePane() != null) imageMetadataTab.getImagePane()
-			.addSourceSettingsEditListener(() -> dirty.set(true));
+		// Colors, LUTs and display ranges of the image.
+		imagePane.addSourceSettingsEditListener(() -> dirty.set(true));
 
 		// Regions/positions, excluding the view-only UPDATE_PLOT_AREA redraw echo
 		getNode().addEventFilter(PlotEvent.PLOT_EVENT, e -> {
@@ -431,20 +435,12 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		
 		moleculesTab = createMoleculesTab(context);
 		tabSet.add(moleculesTab);
-		if (moleculesTab.getImagePane() != null && imageMetadataTab
-			.getImagePane() != null) moleculesTab.getImagePane().shareSettings(
-				imageMetadataTab.getImagePane());
-
-		if (imageMetadataTab.getImagePane() != null) imageMetadataTab.getImagePane()
-			.setSectionFactory(this::createImageSections);
-		if (moleculesTab.getImagePane() != null) moleculesTab.getImagePane()
-			.setSectionFactory(this::createImageSections);
-		for (MarsImagePane pane : Arrays.asList(imageMetadataTab.getImagePane(),
-			moleculesTab.getImagePane()))
-			if (pane != null && moleculesTab.getImagePane() != null) pane
-				.setMoleculeOpener(uid -> openMolecule(pane, uid));
-		if (moleculesTab.getImagePane() != null) moleculesTab.getImagePane()
-			.setMetadataOpener(this::openMetadata);
+		imagePane = new MarsImagePane(context);
+		imagePane.setSectionFactory(this::createImageSections);
+		imageMetadataTab.setImagePane(imagePane);
+		moleculesTab.setImagePane(imagePane);
+		if (moleculesTab.getImagePane() != null) imagePane.setMoleculeOpener(
+			this::openMolecule);
 
 		commentsTab = new CommentsTab(context);
 		tabSet.add(commentsTab);
@@ -487,12 +483,19 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 						updateAccelerators();
 					}
 
+					// Until it is shown again below.
+					imagePane.setRendering(false);
 					if (newValue == imageMetadataTab.getTab()) {
+						if (lastRecordTab == moleculesTab.getTab()) selectShownRecord();
+						lastRecordTab = newValue;
 						imageMetadataTab.fireEvent(new RefreshMetadataEvent());
+						imageMetadataTab.showImage();
 						showPropertiesButton();
 					}
 					else if (newValue == moleculesTab.getTab()) {
+						lastRecordTab = newValue;
 						moleculesTab.fireEvent(new RefreshMoleculeEvent());
+						moleculesTab.showImage();
 						showPropertiesButton();
 					}
 					else {
@@ -503,43 +506,45 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 	}
 
 	/**
-	 * Opens a molecule clicked in an Image tab in that of the molecules, with
-	 * the zoom, position and timepoint shown.
+	 * Selects the record of the selected molecule in the Metadata tab, so that the
+	 * same image is shown there.
 	 */
-	private void openMolecule(final MarsImagePane clicked, final String uid) {
-		if (archiveLocked.get()) return;
-		final MarsViewerFX.View view = clicked.getViewer().getView();
-		final MarsImagePane pane = moleculesTab.getImagePane();
-		if (pane != null) pane.keepView(view);
-		if (!moleculesTab.openImage(uid)) {
-			if (pane != null) pane.keepView(null);
-			return;
-		}
-		tabsContainer.getSelectionModel().select(moleculesTab.getTab());
-		// The size of the image decides how the view fits.
-		tabsContainer.applyCss();
-		tabsContainer.layout();
-		moleculesTab.getImagePane().continueFrom(clicked, view);
+	private void selectShownRecord() {
+		final Molecule molecule = moleculesTab.getSelectedMolecule();
+		final String uid = molecule != null ? molecule.getMetadataUID() : imagePane
+			.getMetadataUID();
+		if (uid != null) imageMetadataTab.setSelectedMetadata(uid);
 	}
 
 	/**
-	 * Opens the record shown in the Image tab of the molecules in that of the
-	 * metadata records, with the same zoom, position and timepoint.
-	 *
-	 * @return the Image tab, or null if it could not be opened.
+	 * Opens a molecule clicked in the image in the Molecules tab, with the zoom,
+	 * position and timepoint shown.
 	 */
-	private MarsImagePane openMetadata() {
-		if (archiveLocked.get()) return null;
-		final MarsImagePane from = moleculesTab.getImagePane();
-		final MarsViewerFX.View view = from.getViewer().getView();
-		if (!imageMetadataTab.openImage(from.getMetadataUID())) return null;
-		tabsContainer.getSelectionModel().select(imageMetadataTab.getTab());
-		// The size of the image decides how the view fits.
-		tabsContainer.applyCss();
-		tabsContainer.layout();
-		final MarsImagePane pane = imageMetadataTab.getImagePane();
-		pane.continueFrom(from, view);
-		return pane;
+	private void openMolecule(final String uid) {
+		if (archiveLocked.get()) return;
+		// They would disappear if they were only shown because none was selected.
+		if (imagePane.isAllShown()) imagePane.showAll();
+		imagePane.keepView(imagePane.getView());
+		if (moleculesTab.openImage(uid)) {
+			tabsContainer.getSelectionModel().select(moleculesTab.getTab());
+			imagePane.focusImage();
+		}
+		imagePane.keepView(null);
+	}
+
+	/**
+	 * Selects a molecule that a tool added and shows all molecules of the record
+	 * in the image, without moving the view. May be called from any thread.
+	 */
+	public void showNewMolecules(final String uid) {
+		Platform.runLater(() -> {
+			// The window may have been closed meanwhile.
+			if (archive == null) return;
+			imagePane.keepView(imagePane.getView());
+			moleculesTab.setSelectedMolecule(uid);
+			imagePane.keepView(null);
+			imagePane.showMoleculeLocations();
+		});
 	}
 
 	protected void updateAccelerators() {
@@ -549,6 +554,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 				if (tabsContainer.getSelectionModel().getSelectedItem() == moleculesTab
 					.getTab())
 				{
+					if (moleculesTab.getSelectedMolecule() == null) return;
 					moleculesTab.getSelectedMolecule().addTag(hotKeyEntry.getTag());
 					moleculesTab.fireEvent(new RefreshMoleculePropertiesEvent());
 					moleculesTab.fireEvent(new MoleculeTagsChangedEvent(moleculesTab
@@ -1195,13 +1201,6 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		});
 	}
 
-	/** One of the Image tabs, which share their settings, or null. */
-	private MarsImagePane getSettingsImagePane() {
-		if (imageMetadataTab != null && imageMetadataTab.getImagePane() != null)
-			return imageMetadataTab.getImagePane();
-		return moleculesTab != null ? moleculesTab.getImagePane() : null;
-	}
-
 	private void importRoverSettings() {
 		FileChooser fileChooser = new FileChooser();
 
@@ -1253,9 +1252,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			fromJSON(jParser);
 			jParser.close();
 
-			final MarsImagePane pane = getSettingsImagePane();
-			if (pane != null && imageSettings != null) pane.applySettings(
-				imageSettings);
+			if (imageSettings != null) imagePane.applySettings(imageSettings);
 			return true;
 		}
 		catch (IOException | RuntimeException e) {
@@ -1280,11 +1277,10 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 	public abstract M createMoleculesTab(final Context context);
 
 	/**
-	 * Override to add sections, with their overlays and tools, to the Image tabs
-	 * of the metadata records and the molecules.
+	 * Override to add sections, with their overlays and tools, to the image.
 	 *
-	 * @param pane the Image tab, see {@link MarsImagePane#isMoleculeView()}.
-	 * @return new sections for this tab.
+	 * @param pane shows the image.
+	 * @return new sections.
 	 */
 	protected List<ImageSection> createImageSections(final MarsImagePane pane) {
 		return Collections.emptyList();
@@ -1500,6 +1496,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 			
 			//Remove all references to the archive in all subpanes. Otherwise, there is a memory leak
 			//See issue #75
+			imagePane.setArchive(null);
 			fireEvent(new InitializeMoleculeArchiveEvent(null));
 		});
 
@@ -1558,17 +1555,10 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 				moleculeArchiveTab.fromJSON(jParser);
 			});
 
-		// Shared by the Image tabs.
 		setJsonField(MarsImagePane.SETTINGS_FIELD, jGenerator -> {
-			final MarsImagePane pane = getSettingsImagePane();
-			if (pane == null) return;
 			jGenerator.writeFieldName(MarsImagePane.SETTINGS_FIELD);
-			pane.settingsToJSON(jGenerator);
-		}, jParser -> {
-			final MarsImagePane pane = getSettingsImagePane();
-			if (pane != null) pane.settingsFromJSON(jParser);
-			else jParser.skipChildren();
-		});
+			imagePane.settingsToJSON(jGenerator);
+		}, jParser -> imagePane.settingsFromJSON(jParser));
 
 		// Settings of the BigDataViewer windows of earlier versions. They are not
 		// used anymore, but kept when the archive is saved.

@@ -336,6 +336,7 @@ Initializable, Previewable, RegionCommand
 			log += "\n" + LogBuilder.endBlock();
 			archive.getMetadata(bdvView.getMetadataUID()).logln(log);
 			
+			bdvView.showMoleculeLocations();
 			archive.getWindow().unlock();
 		}
 	}

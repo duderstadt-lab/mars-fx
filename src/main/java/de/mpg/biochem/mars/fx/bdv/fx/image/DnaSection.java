@@ -46,20 +46,16 @@ import javafx.scene.paint.Color;
 class DnaSection extends MoleculeOverlaySection<DNASegment> {
 
 	private final GridPane grid = grid();
-	private final CheckBox show, all;
+	private final CheckBox show;
 	private final TextField thickness;
 	private final ColorPicker color;
 
 	DnaSection(final MarsImagePane pane) {
 		super(pane, "DNA");
-		final boolean perMolecule = pane.isMoleculeView();
-		show = checkBox("show", perMolecule ? "Show" : "Show all DNAs",
-			perMolecule, this::refresh);
-		all = checkBox("all", "All DNAs", false, this::refresh);
+		show = checkBox("show", "Show", true, this::refresh);
 		color = colorPicker("color", MarsImagePane.OVERLAY_COLOR, this::repaint);
 		thickness = numberField("thickness", 2, this::repaint);
-		if (perMolecule) grid.addRow(0, show, all);
-		else wideRow(grid, show);
+		wideRow(grid, show);
 		row(grid, "Color", color);
 		row(grid, "Thickness", thickness);
 	}
@@ -110,11 +106,6 @@ class DnaSection extends MoleculeOverlaySection<DNASegment> {
 	@Override
 	protected boolean isShown() {
 		return show.isSelected();
-	}
-
-	@Override
-	protected boolean isAllShown() {
-		return !pane.isMoleculeView() || all.isSelected();
 	}
 
 	@Override

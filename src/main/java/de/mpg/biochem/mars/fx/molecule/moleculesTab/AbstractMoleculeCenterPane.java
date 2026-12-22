@@ -119,10 +119,10 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 
 		imageTab = new Tab();
 		imageTab.setText("Image");
-		imagePane = new MarsImagePane(context, true);
-		imageTab.setContent(imagePane);
-		imageTab.selectedProperty().addListener((ob, o, selected) -> imagePane
-			.setRendering(selected));
+		imageTab.selectedProperty().addListener((ob, o, selected) -> {
+			if (!selected && imagePane != null && imagePane.isIn(imageTab)) imagePane
+				.setRendering(false);
+		});
 
 		tabPane.getTabs().add(dataTableTab);
 		tabPane.getTabs().add(plotTab);
@@ -161,7 +161,6 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 							.getArchive()));
 						moleculeDashboardPane.fireEvent(new InitializeMoleculeArchiveEvent(e
 							.getArchive()));
-						imagePane.setArchive(e.getArchive());
 						boolean figuresSupported = kymographPane.setArchive(e.getArchive());
 						// On close, leave the tabs alone: changing the selection here
 						// would refresh tabs while the archive is being torn down.
@@ -173,7 +172,7 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 						"MOLECULE_ARCHIVE_UNLOCK"))
 			{
 				plotPane.fireEvent(new MoleculeArchiveUnlockEvent(e.getArchive()));
-				imagePane.archiveUnlocked();
+				if (imagePane != null) imagePane.archiveUnlocked();
 				e.consume();
 			}
 					else if (e.getEventType().getName().equals(
@@ -187,7 +186,8 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 
 		tabPane.getSelectionModel().selectedItemProperty().addListener((ov, oldTab,
 			newTab) -> {
-			refreshSelectedTab();
+			if (newTab == imageTab) showImage();
+			else refreshSelectedTab();
 		});
 	}
 
@@ -195,8 +195,31 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 		tabPane.getSelectionModel().select(imageTab);
 	}
 
+	/** Sets the image to show in the Image tab, shared with the other tab. */
+	public void setImagePane(final MarsImagePane imagePane) {
+		this.imagePane = imagePane;
+	}
+
 	public MarsImagePane getImagePane() {
 		return imagePane;
+	}
+
+	/** True if the image of a record is shown in the Image tab. */
+	public boolean isImageShown() {
+		return imagePane != null && isImageTabOpen() && imagePane.isIn(
+			imageTab) && imagePane.getMetadataUID() != null;
+	}
+
+	private boolean isImageTabOpen() {
+		// Unlike Tab.isSelected(), already set when the listeners are called.
+		return tabPane.getSelectionModel().getSelectedItem() == imageTab;
+	}
+
+	/** Moves the image here and shows what is selected, if its tab is open. */
+	public void showImage() {
+		if (imagePane == null || !isImageTabOpen()) return;
+		imagePane.showIn(imageTab);
+		imagePane.showMolecule(molecule);
 	}
 
 	public void refreshSelectedTab() {
@@ -208,15 +231,12 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 			plotPane.fireEvent(new MoleculeSelectionChangedEvent(null));
 			moleculeDashboardPane.fireEvent(new MoleculeSelectionChangedEvent(null));
 			if (selectedTab.equals(kymographTab)) kymographPane.refresh();
-			if (selectedTab.equals(imageTab)) imagePane.showMolecule(null);
+			updateImage();
 			return;
 		}
 
-		// Only loads what changed, for example if the Bdv sources were edited.
-		if (selectedTab.equals(imageTab)) {
-			imagePane.showMolecule(molecule);
-			return;
-		}
+		updateImage();
+		if (selectedTab.equals(imageTab)) return;
 
 		// Tab has already been refreshed
 		if (refreshedTabs.contains(tabName)) return;
@@ -239,6 +259,18 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 				molecule.getSegmentsTable(tabNameToSegmentName.get(tabName))));
 		}
 		refreshedTabs.add(tabName);
+	}
+
+	/**
+	 * Shows the molecule if the image is here. Otherwise it is only marked as
+	 * selected, in the image shown in the other tab.
+	 */
+	private void updateImage() {
+		if (imagePane == null) return;
+		// Only loads what changed, for example if the Bdv sources were edited.
+		if (isImageTabOpen() && imagePane.isIn(imageTab)) imagePane
+			.showMolecule(molecule);
+		else imagePane.setSelectedMolecule(molecule);
 	}
 
 	/**
@@ -342,10 +374,12 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 			moleculeDashboardPane.toJSON(jGenerator);
 		}, jParser -> moleculeDashboardPane.fromJSON(jParser));
 
-		setJsonField("imageViewer", jGenerator -> {
-			jGenerator.writeFieldName("imageViewer");
-			imagePane.toJSON(jGenerator);
-		}, jParser -> imagePane.fromJSON(jParser));
+		// Before the Image tabs shared one image, whose settings the archive window
+		// saves.
+		setJsonField("imageViewer", null, jParser -> {
+			if (imagePane != null) imagePane.fromJSON(jParser);
+			else jParser.skipChildren();
+		});
 
 		setJsonField("kymographPane", jGenerator -> jGenerator.writeStringField(
 			"kymographPane", kymographPane.getState()), jParser -> kymographPane

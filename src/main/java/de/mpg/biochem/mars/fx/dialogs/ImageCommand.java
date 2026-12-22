@@ -32,8 +32,15 @@ package de.mpg.biochem.mars.fx.dialogs;
 public interface ImageCommand {
 
 	/**
-	 * Called in the background when the image of another record is shown or
-	 * another molecule is selected while the panel is open.
+	 * Called in the background when the image of another record is shown while the
+	 * panel is open.
 	 */
 	void recordChanged();
+
+	/**
+	 * Called in the background when another molecule of the same record is
+	 * selected while the panel is open. For commands that work on the selected
+	 * molecule.
+	 */
+	default void moleculeChanged() {}
 }

@@ -50,20 +50,16 @@ import javafx.scene.paint.Color;
 class ObjectSection extends MoleculeOverlaySection<Map<Integer, PeakShape>> {
 
 	private final GridPane grid = grid();
-	private final CheckBox show, all;
+	private final CheckBox show;
 	private final TextField thickness;
 	private final ColorPicker color;
 
 	ObjectSection(final MarsImagePane pane) {
 		super(pane, "Object outline");
-		final boolean perMolecule = pane.isMoleculeView();
-		show = checkBox("show", perMolecule ? "Show" : "Show all objects",
-			perMolecule, this::refresh);
-		all = checkBox("all", "All objects", false, this::refresh);
+		show = checkBox("show", "Show", true, this::refresh);
 		color = colorPicker("color", MarsImagePane.OVERLAY_COLOR, this::repaint);
 		thickness = numberField("thickness", 2, this::repaint);
-		if (perMolecule) grid.addRow(0, show, all);
-		else wideRow(grid, show);
+		wideRow(grid, show);
 		row(grid, "Color", color);
 		row(grid, "Thickness", thickness);
 	}
@@ -86,11 +82,6 @@ class ObjectSection extends MoleculeOverlaySection<Map<Integer, PeakShape>> {
 	@Override
 	protected boolean isShown() {
 		return show.isSelected();
-	}
-
-	@Override
-	protected boolean isAllShown() {
-		return !pane.isMoleculeView() || all.isSelected();
 	}
 
 	@Override

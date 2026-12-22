@@ -38,7 +38,7 @@ import de.mpg.biochem.mars.molecule.Molecule;
 
 /**
  * What the commands opened from a viewer need from it. Implemented by the
- * viewer in the Image tabs.
+ * viewer in the Image tab.
  */
 public interface MarsBdvView {
 

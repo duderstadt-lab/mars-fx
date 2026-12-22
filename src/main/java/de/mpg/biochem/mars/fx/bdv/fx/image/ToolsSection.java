@@ -29,10 +29,6 @@
 package de.mpg.biochem.mars.fx.bdv.fx.image;
 
 import java.util.List;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
-
-import org.scijava.command.DynamicCommand;
 
 import de.mpg.biochem.mars.fx.bdv.DnaMolecule.DnaRecords;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsDNAFinderBdvCommand;
@@ -55,20 +51,10 @@ import javafx.scene.layout.VBox;
 
 /**
  * Buttons for the commands that work on the image, depending on the type of
- * archive. Commands that add molecules work in the Image tab of the metadata
- * records; their buttons in that of the molecules switch to it. Commands for
- * the selected molecule are in the Image tab of the molecules.
+ * archive: those that add molecules to the record shown, then those for the
+ * selected molecule.
  */
 class ToolsSection extends ImageSection {
-
-	private static final String TRACK_PEAKS = "Track Peaks", TRACK_PEAKS_TIP =
-		"Find and track peaks and add them as molecules";
-	private static final String FIND_OBJECTS = "Find Objects",
-			FIND_OBJECTS_TIP = "Find and track objects and add them to the archive";
-	private static final String FIND_DNA = "Find DNA", FIND_DNA_TIP =
-		"Find DNAs and add them as molecules";
-	private static final String DRAW_DNA = "Draw DNAs", DRAW_DNA_TIP =
-		"Click both ends of each DNA. Switch off to add them as molecules";
 
 	private final VBox box = new VBox(6);
 
@@ -85,53 +71,47 @@ class ToolsSection extends ImageSection {
 		box.disableProperty().bind(pane.loadedProperty().not());
 		final MarsImagePane.Archive archive = pane.getArchive();
 
-		if (pane.isMoleculeView()) {
-			if (archive.isDna()) add("Add Track",
-				"Track peaks on the selected DNA and add them to its table",
-				MarsDNAPeakTrackerBdvCommand::new, command -> {
+		if (archive.isSingleMolecule()) add(commandButton("Track Peaks",
+			"Find and track peaks and add them as molecules",
+			MarsPeakTrackerBdvCommand::new, command -> {
+				command.setBdvView(pane);
+				command.setArchive(archive.get());
+			}));
+		if (archive.isObject()) {
+			add(commandButton("Find Objects",
+				"Find and track objects and add them to the archive",
+				MarsObjectTrackerBdvCommand::new, command -> {
 					command.setBdvView(pane);
 					command.setArchive(archive.get());
-				});
-			if (archive.isObject()) add("Integrate Objects",
+				}));
+			add(moleculeCommandButton("Integrate Objects",
 				"Measure the intensity inside the outline of the selected object or of all objects",
 				MarsObjectIntegrationBdvCommand::new, command -> {
 					command.setBdvView(pane);
 					command.setArchive(archive.get());
 					command.setSelectedObjectUID(pane.getSelectedMolecule().getUID());
-				});
-			others.forEach(section -> box.getChildren().addAll(section.getTools()));
-			if (archive.isSingleMolecule()) box.getChildren().add(metadataToolButton(
-				TRACK_PEAKS, TRACK_PEAKS_TIP));
-			if (archive.isObject()) box.getChildren().add(metadataToolButton(
-				FIND_OBJECTS, FIND_OBJECTS_TIP));
-			if (archive.isDna()) box.getChildren().addAll(metadataToolButton(FIND_DNA,
-				FIND_DNA_TIP), metadataToolButton(DRAW_DNA, DRAW_DNA_TIP));
-			addExport();
-			return;
+				}));
 		}
-
-		if (archive.isSingleMolecule()) box.getChildren().add(metadataTool(
-			commandButton(TRACK_PEAKS, TRACK_PEAKS_TIP,
-				MarsPeakTrackerBdvCommand::new, command -> {
-					command.setBdvView(pane);
-					command.setArchive(archive.get());
-				})));
-		if (archive.isObject()) box.getChildren().add(metadataTool(commandButton(
-			FIND_OBJECTS, FIND_OBJECTS_TIP, MarsObjectTrackerBdvCommand::new,
-			command -> {
-				command.setBdvView(pane);
-				command.setArchive(archive.get());
-			})));
 		if (archive.isDna()) {
-			box.getChildren().add(metadataTool(commandButton(FIND_DNA, FIND_DNA_TIP,
+			add(commandButton("Find DNA", "Find DNAs and add them as molecules",
 				MarsDNAFinderBdvCommand::new, command -> {
 					command.setBdvView(pane);
 					command.setArchive(archive.get());
-				})));
+				}));
 			addDrawingTools();
+			add(moleculeCommandButton("Add Track",
+				"Track peaks on the selected DNA and add them to its table",
+				MarsDNAPeakTrackerBdvCommand::new, command -> {
+					command.setBdvView(pane);
+					command.setArchive(archive.get());
+				}));
 		}
 		others.forEach(section -> box.getChildren().addAll(section.getTools()));
 		addExport();
+	}
+
+	private void add(final Node tool) {
+		box.getChildren().add(tool);
 	}
 
 	private void addExport() {
@@ -161,19 +141,12 @@ class ToolsSection extends ImageSection {
 		lineTool = null;
 	}
 
-	private <C extends DynamicCommand> void add(final String text,
-		final String tooltip, final Supplier<C> command,
-		final Consumer<C> configure)
-	{
-		box.getChildren().add(commandButton(text, tooltip, command, configure));
-	}
-
 	// ---------------------------------------------------------------------
 	// Drawing DNAs
 
 	private void addDrawingTools() {
-		drawButton = metadataTool(new ToggleButton(DRAW_DNA));
-		drawButton.setTooltip(new Tooltip(DRAW_DNA_TIP + "."));
+		drawButton = drawingButton("Draw DNAs",
+			"Click both ends of each DNA. Switch off to add them as molecules.");
 		final Button removeLast = new Button("Remove last");
 		final Button clear = new Button("Clear");
 		removeLast.disableProperty().bind(drawButton.selectedProperty().not());

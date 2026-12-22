@@ -36,22 +36,21 @@ import java.util.function.Consumer;
 import java.util.function.DoublePredicate;
 import java.util.function.Supplier;
 
-import org.kordamp.ikonli.material.Material;
 import org.scijava.command.DynamicCommand;
 
+import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
-import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.molecule.Molecule;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonBase;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
@@ -60,7 +59,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 
 /**
- * An expandable section in the side panel of an Image tab. Archive windows can
+ * An expandable section in the side panel of the Image tab. Archive windows can
  * add their own with
  * {@link AbstractMoleculeArchiveFxFrame#createImageSections(MarsImagePane)}.
  * Values of controls made with {@link #checkBox}, {@link #numberField},
@@ -97,8 +96,8 @@ public abstract class ImageSection {
 	protected void dispose() {}
 
 	/**
-	 * Where the Image tab of the molecules centers on a molecule, if its location
-	 * is not in the table or parameters. Null if this section does not know.
+	 * Where the view is centered when a molecule is selected, if its location is
+	 * not in the table or parameters. Null if this section does not know.
 	 * Also used for its label, on a background thread, so it must not use any
 	 * controls.
 	 */
@@ -126,7 +125,7 @@ public abstract class ImageSection {
 	}
 
 	/**
-	 * A button that opens the dialog of a command.
+	 * A button that opens the panel of a command that works on the record shown.
 	 *
 	 * @param command makes the command.
 	 * @param configure gives it the archive and this pane, before it is
@@ -136,39 +135,45 @@ public abstract class ImageSection {
 		final String tooltip, final Supplier<C> command,
 		final Consumer<C> configure)
 	{
+		return commandButton(text, tooltip, pane, command, configure);
+	}
+
+	/**
+	 * Like {@link #commandButton}, for a command that works on the selected
+	 * molecule. It can only be used while one of the record shown is selected.
+	 */
+	protected <C extends DynamicCommand> Button moleculeCommandButton(
+		final String text, final String tooltip, final Supplier<C> command,
+		final Consumer<C> configure)
+	{
+		final Button button = commandButton(text, tooltip, pane.getMoleculeHost(),
+			command, configure);
+		button.disableProperty().bind(pane.moleculeSelectedProperty().not());
+		return button;
+	}
+
+	private <C extends DynamicCommand> Button commandButton(final String text,
+		final String tooltip, final CommandHost host, final Supplier<C> command,
+		final Consumer<C> configure)
+	{
 		final Button button = new Button(text);
 		button.setTooltip(new Tooltip(tooltip));
 		button.setMaxWidth(Double.MAX_VALUE);
-		if (pane.isMoleculeView()) button.disableProperty().bind(pane
-			.moleculeSelectedProperty().not());
 		button.setOnAction(e -> CommandPanel.open(button.getScene().getWindow(),
-			pane, text, pane, pane.getContext(), command, configure));
+			host, text, pane, pane.getContext(), command, configure));
 		return button;
 	}
 
 	/**
-	 * Makes a tool that creates molecules available in the Image tab of the
-	 * molecules too, with a {@link #metadataToolButton} with the same text. Only
-	 * for the Image tab of the metadata records, where these tools work.
+	 * A button that is on while the user draws on the image. Switches off the one
+	 * of any other tool.
 	 */
-	protected <B extends ButtonBase> B metadataTool(final B button) {
-		pane.addTool(button);
-		return button;
-	}
-
-	/**
-	 * A button for the Image tab of the molecules that switches to that of the
-	 * metadata records and starts the {@link #metadataTool} with this text.
-	 */
-	protected Button metadataToolButton(final String text,
+	protected ToggleButton drawingButton(final String text,
 		final String tooltip)
 	{
-		final Button button = new Button(text);
-		button.setGraphic(ActionUtils.icon(Material.OPEN_IN_NEW, "1.0em"));
-		button.setTooltip(new Tooltip(tooltip +
-			".\nSwitches to the Image View in the Metadata tab."));
-		button.setMaxWidth(Double.MAX_VALUE);
-		button.setOnAction(e -> pane.startInMetadata(text));
+		final ToggleButton button = new ToggleButton(text);
+		button.setTooltip(new Tooltip(tooltip));
+		button.setToggleGroup(pane.getDrawingTools());
 		return button;
 	}
 

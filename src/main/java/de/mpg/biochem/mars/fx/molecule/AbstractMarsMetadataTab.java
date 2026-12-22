@@ -310,17 +310,26 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 	}
 	
 	@Override
-	public boolean openImage(String UID) {
-		if (!(metadataCenterPane instanceof AbstractMetadataCenterPane))
-			return false;
+	public boolean setSelectedMetadata(String UID) {
 		MetaIndexRow row = metaRowList.stream().filter(r -> r.getUID().equals(UID))
 			.findFirst().orElse(null);
 		if (row == null) return false;
 		if (!filteredData.contains(row)) filterField.clear();
 		metaIndexTable.getSelectionModel().select(row);
 		metaIndexTable.scrollTo(row);
-		((AbstractMetadataCenterPane<?>) metadataCenterPane).showImageTab();
 		return marsMetadata != null && marsMetadata.getUID().equals(UID);
+	}
+
+	@Override
+	public void setImagePane(final MarsImagePane imagePane) {
+		if (metadataCenterPane instanceof AbstractMetadataCenterPane)
+			((AbstractMetadataCenterPane<?>) metadataCenterPane).setImagePane(imagePane);
+	}
+
+	@Override
+	public void showImage() {
+		if (metadataCenterPane instanceof AbstractMetadataCenterPane)
+			((AbstractMetadataCenterPane<?>) metadataCenterPane).showImage();
 	}
 
 	@Override
