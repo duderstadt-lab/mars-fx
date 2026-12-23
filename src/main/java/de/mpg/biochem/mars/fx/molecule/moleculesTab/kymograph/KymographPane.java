@@ -1342,6 +1342,8 @@ public class KymographPane {
 			auto.selectedProperty().addListener((ob, o, n) -> {
 				channel.autoDisplayRange = n;
 				updateAuto.run();
+				// Like the slider and the fields of the range.
+				updateFigureQuickly();
 			});
 
 			channelsBox.getChildren().add(new VBox(2, row(visible, lut, auto,
