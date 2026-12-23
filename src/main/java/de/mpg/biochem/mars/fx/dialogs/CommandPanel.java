@@ -298,7 +298,10 @@ public final class CommandPanel {
 		OPEN.add(this);
 		host.showPanel(content, this::closed);
 		if (!closed && command instanceof RegionCommand) worker.submit(
-			() -> runSafely(() -> ((RegionCommand) command).selectRegion()));
+			() -> runSafely(() -> {
+				final RegionCommand regionCommand = (RegionCommand) command;
+				if (!regionCommand.isRegionSelected()) regionCommand.selectRegion();
+			}));
 	}
 
 	private void closed() {
@@ -306,7 +309,12 @@ public final class CommandPanel {
 		closed = true;
 		OPEN.remove(this);
 		// After anything that is still running, which may add the preview again.
-		worker.execute(command::cancel);
+		worker.execute(() -> {
+			// Also without using them, for when it is opened again.
+			if (isInteractive()) command.context().service(ModuleService.class)
+				.saveInputs(command);
+			command.cancel();
+		});
 		worker.shutdown();
 	}
 

@@ -29,13 +29,18 @@
 package de.mpg.biochem.mars.fx.dialogs;
 
 /**
- * A command that works on a region the user selects in the image.
- * {@link CommandPanel} starts the selection when it opens. It should be started
- * again by {@link #recordChanged}, since the region belongs to what was shown
- * before.
+ * A command that works on a region the user selects in the image. The region is
+ * kept when another record is shown. {@link CommandPanel} only starts the
+ * selection when it opens and there is no region yet.
  */
 public interface RegionCommand extends ImageCommand {
 
 	/** Shows the box to select the region with and returns at once. */
 	void selectRegion();
+
+	/**
+	 * Whether the user already selected a region or the whole image, for example
+	 * when the command was open before.
+	 */
+	boolean isRegionSelected();
 }

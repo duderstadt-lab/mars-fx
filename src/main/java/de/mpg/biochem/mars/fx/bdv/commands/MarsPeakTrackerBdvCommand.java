@@ -56,7 +56,6 @@ import org.scijava.command.Command;
 import org.scijava.command.InteractiveCommand;
 import org.scijava.command.Previewable;
 import org.scijava.log.LogService;
-import org.scijava.module.MutableModuleItem;
 import org.scijava.plugin.Parameter;
 import org.scijava.plugin.Plugin;
 import org.scijava.widget.Button;
@@ -132,7 +131,8 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	private String source = "";
 
 	@Parameter(label = "Region", choices = { WHOLE_IMAGE, SELECTED_REGION },
-		style = ChoiceWidget.RADIO_BUTTON_VERTICAL_STYLE + ", group:Select")
+		style = ChoiceWidget.RADIO_BUTTON_VERTICAL_STYLE + ", group:Select",
+		callback = "regionChanged", persist = false)
 	private String region = WHOLE_IMAGE;
 
 	@Parameter(label = "Select region", style = "group:Select, align:center",
@@ -262,11 +262,10 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	@Override
 	public void initialize() {
 		if (bdvView == null) return;
-		final MutableModuleItem<String> sourceItems = getInfo().getMutableInput(
-			"source", String.class);
-		sourceItems.setChoices(bdvView.getSourceNames());
-
-		interval = RegionSelector.getDefaultRegion(bdvView);
+		SourceChoices.initialize(this, bdvView);
+		regionSelector.initialize(bdvView);
+		interval = regionSelector.getBox(bdvView);
+		region = regionSelector.isWhole() ? WHOLE_IMAGE : SELECTED_REGION;
 	}
 
 	@Override
@@ -281,6 +280,8 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 				": molecules can only be added to a SingleMoleculeArchive.");
 			return;
 		}
+		if (region.equals(SELECTED_REGION)) RegionSelector.checkInImage(bdvView,
+			interval);
 		// Save the current settings so they are reloaded next time.
 		saveInputs();
 
@@ -597,6 +598,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	@Override
 	public void cancel() {
 		regionSelector.cancel();
+		SourceChoices.remember(this, bdvView);
 		if (previewExecutor != null) previewExecutor.shutdownNow();
 		requestedPreviewKey = null;
 		previewKey = null;
@@ -612,13 +614,22 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 	@Override
 	public void recordChanged() {
 		SourceChoices.update(this, bdvView);
-		regionSelector.cancel();
-		interval = RegionSelector.getDefaultRegion(bdvView);
+		regionSelector.update(bdvView);
+		interval = regionSelector.getBox(bdvView);
 		// It may have failed while the record was loading.
 		requestedPreviewKey = null;
 		previewKey = null;
 		bdvView.repaintOverlays();
-		selectRegion();
+	}
+
+	/** Called when the {@link #region} parameter value changes. */
+	protected void regionChanged() {
+		regionSelector.setWhole(bdvView, region.equals(WHOLE_IMAGE));
+	}
+
+	@Override
+	public boolean isRegionSelected() {
+		return regionSelector.isSelected(bdvView);
 	}
 
 	@Override

@@ -52,7 +52,6 @@ import org.scijava.command.InteractiveCommand;
 import org.scijava.command.Previewable;
 import org.scijava.convert.ConvertService;
 import org.scijava.log.LogService;
-import org.scijava.module.MutableModuleItem;
 import org.scijava.plugin.Parameter;
 import org.scijava.plugin.Plugin;
 import org.scijava.ui.UIService;
@@ -227,13 +226,9 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 
 	@Override
 	public void initialize() {
-		final MutableModuleItem<String> channelItems = getInfo().getMutableInput(
-			"source", String.class);
-		channelItems.setChoices(bdvView.getSourceNames());
-		
-		if (bdvView != null) {
-			interval = RegionSelector.getDefaultRegion(bdvView);
-		}
+		if (bdvView == null) return;
+		SourceChoices.initialize(this, bdvView);
+		interval = regionSelector.initialize(bdvView);
 	}
 
 	@Override
@@ -310,6 +305,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	@Override
 	public void cancel() {
 		regionSelector.cancel();
+		SourceChoices.remember(this, bdvView);
 		if (activeOverlay && previewOverlay != null) bdvView.removeOverlay(previewOverlay);
 		activeOverlay = false;
 	}
@@ -322,12 +318,15 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	@Override
 	public void recordChanged() {
 		SourceChoices.update(this, bdvView);
-		regionSelector.cancel();
-		interval = RegionSelector.getDefaultRegion(bdvView);
+		interval = regionSelector.update(bdvView);
 		// They belong to the record shown before.
 		segments = null;
 		bdvView.repaintOverlays();
-		selectRegion();
+	}
+
+	@Override
+	public boolean isRegionSelected() {
+		return regionSelector.isSelected(bdvView);
 	}
 
 	@Override
