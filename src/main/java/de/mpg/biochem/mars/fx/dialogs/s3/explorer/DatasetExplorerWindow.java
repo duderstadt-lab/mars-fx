@@ -64,6 +64,7 @@ import org.kordamp.ikonli.fontawesome.FontAwesome;
 import org.kordamp.ikonli.material.Material;
 import org.kordamp.ikonli.octicons.Octicons;
 
+import de.mpg.biochem.mars.fx.util.ProgressIndicators;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
@@ -125,18 +126,6 @@ public class DatasetExplorerWindow {
     private static final String PREF_SORT = "explorer.sort";
     private static final String PREF_RECENT = "explorer.recentOnly";
 
-    // Node-scoped stylesheet (data URI) that makes a ProgressIndicator's skin
-    // sub-nodes transparent, so no pale backing box shows behind the spinner in
-    // dark mode. Applied only to the status-bar busy indicator. Kept here rather
-    // than in the master sheets so the fix is self-contained to this window.
-    // Spaces are pre-encoded as %20 so no URLEncoder call is needed (and so this
-    // stays a compile-time constant with no Java-version-specific overloads).
-    private static final String SPINNER_TRANSPARENT_CSS =
-            "data:text/css,"
-                    + ".progress-indicator%20{%20-fx-background-color:%20transparent;%20}"
-                    + ".progress-indicator%20>%20.determinate-indicator%20>%20.indicator,"
-                    + ".progress-indicator%20>%20.spinner%20{%20-fx-background-color:%20transparent;%20-fx-border-color:%20transparent;%20}"
-                    + ".progress-indicator%20.percentage%20{%20visibility:%20hidden;%20}";
     private static final String PREF_WIN_W = "explorer.windowWidth";
     private static final String PREF_WIN_H = "explorer.windowHeight";
     private static final String PREF_DIV_LEFT = "explorer.dividerLeft";
@@ -1023,7 +1012,7 @@ public class DatasetExplorerWindow {
         // so a tiny node-scoped stylesheet (data URI, no master-sheet edit needed)
         // forces those transparent. The -fx-progress-color keeps the arc on-accent.
         busy.setStyle("-fx-progress-color: -fx-accent;");
-        busy.getStylesheets().add(SPINNER_TRANSPARENT_CSS);
+        ProgressIndicators.makeTransparent(busy);
         statusLabel = new Label("Ready");
         // Cancel button: visible only during an active index. Cancels whichever
         // indexer (S3 or local) is running. Useful when a mis-named folder (e.g. an

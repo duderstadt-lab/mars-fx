@@ -43,6 +43,7 @@ import org.scijava.Context;
 
 import de.mpg.biochem.mars.fx.dialogs.RoverConfirmationDialog;
 import de.mpg.biochem.mars.fx.molecule.metadataTab.BdvSourceOptionsPane;
+import de.mpg.biochem.mars.fx.util.ProgressIndicators;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.util.MarsN5ImageMetadata;
 import de.mpg.biochem.mars.fx.util.MarsThemeManager;
@@ -1182,6 +1183,8 @@ public class NewArchiveWizard extends Dialog<Void> {
         openAfterCreate.setSelected(true);
 
         createProgress = new ProgressIndicator();
+        // Let the dialog show through behind the spinner.
+        ProgressIndicators.makeTransparent(createProgress);
         createProgress.setPrefSize(18, 18);
         createProgress.setVisible(false);
         createStatus = new Label();
