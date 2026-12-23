@@ -92,6 +92,7 @@ import bdv.viewer.render.MultiResolutionRenderer;
 import bdv.viewer.render.PainterThread;
 import bdv.viewer.render.RenderTarget;
 import de.mpg.biochem.mars.fx.bdv.BlockLoader;
+import de.mpg.biochem.mars.fx.bdv.BlockQueue;
 import de.mpg.biochem.mars.fx.bdv.ImageFilter;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
@@ -852,7 +853,7 @@ public class MarsViewerFX extends BorderPane {
 
 	private synchronized SharedQueue getFilterQueue() {
 		if (filterQueue == null) {
-			filterQueue = new SharedQueue(Math.max(1, Runtime.getRuntime()
+			filterQueue = new BlockQueue(Math.max(1, Runtime.getRuntime()
 				.availableProcessors() - 1));
 			cacheControls.addCacheControl(filterQueue);
 			if (disposed) filterQueue.shutdown();

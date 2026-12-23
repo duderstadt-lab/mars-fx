@@ -31,6 +31,7 @@ package de.mpg.biochem.mars.fx.bdv.fx.image;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -148,7 +149,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	private String viewedMoleculeUID;
 	// True if a molecule was selected last, false if it was a record.
 	private boolean moleculeShown = false;
-	// The sources shown and those opened for each record, as JSON, to notice
+	// The sources shown and those opened for each record, as text, to notice
 	// when they are edited.
 	private String shownSources;
 	private final Map<String, String> openedSources = new HashMap<>();
@@ -540,7 +541,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		}
 
 		final String newSources = recordSources.stream().map(
-			MarsBdvSource::dumpJSON).collect(Collectors.joining("\n"));
+			MarsImagePane::describe).collect(Collectors.joining("\n"));
 		final boolean sameRecord = metadata.getUID().equals(metaUID);
 		if (sameRecord && newSources.equals(shownSources)) return !loaded.get();
 
@@ -607,6 +608,20 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			}
 		});
 		return true;
+	}
+
+	/**
+	 * Everything that changes how a source is shown. Its properties do not: the
+	 * Sources tab stores information about the dataset there once it is looked up,
+	 * and the source would seem to be edited.
+	 */
+	private static String describe(final MarsBdvSource source) {
+		return String.join("\t", source.getName(), source.getPath(), source
+			.getN5Dataset(), String.valueOf(source.isN5()), String.valueOf(source
+				.getChannel()), String.valueOf(source.getCorrectDrift()), String
+					.valueOf(source.getSingleTimePointMode()), String.valueOf(source
+						.getSingleTimePoint()), Arrays.toString(source
+							.getAffineTransform3D().getRowPackedCopy()));
 	}
 
 	/**

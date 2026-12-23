@@ -95,7 +95,7 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 
 	public MarsBdvSources(final boolean useVolatile) {
 		this.useVolatile = useVolatile;
-		this.sharedQueue = new SharedQueue(SHARED_QUEUE_FETCHER_THREADS);
+		this.sharedQueue = new BlockQueue(SHARED_QUEUE_FETCHER_THREADS);
 	}
 
 	/**
@@ -190,8 +190,8 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 	}
 
 	/**
-	 * Closes the N5 readers and stops the threads that load blocks. Cached sources
-	 * must not be used afterwards.
+	 * Closes the N5 readers and stops the threads that load blocks once they are
+	 * done with the current ones. Cached sources must not be used afterwards.
 	 */
 	public synchronized void close() {
 		sharedQueue.shutdown();
