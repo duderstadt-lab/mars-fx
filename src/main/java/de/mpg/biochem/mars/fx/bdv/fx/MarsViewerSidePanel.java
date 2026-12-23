@@ -689,7 +689,7 @@ public class MarsViewerSidePanel extends BorderPane {
 
 		final Button autoAll = new Button("Auto all");
 		autoAll.setTooltip(new Tooltip(
-			"Set the contrast range of every source from its own histogram (0.1% saturated at each end)"));
+			"Set the contrast range of every source from its own histogram at the current timepoint (0.1% saturated at each end)"));
 		autoAll.setOnAction(e -> viewer.autoContrastAll());
 
 		physicalPixels = new CheckBox("Render at screen resolution");

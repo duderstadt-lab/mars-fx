@@ -46,6 +46,11 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
+import net.imglib2.img.Img;
+import net.imglib2.img.array.ArrayImgs;
+import net.imglib2.type.numeric.integer.UnsignedShortType;
+import net.imglib2.type.volatiles.VolatileUnsignedShortType;
+import net.imglib2.view.Views;
 import net.imglib2.Interval;
 import net.imglib2.type.numeric.RealType;
 import net.imglib2.type.numeric.IntegerType;
@@ -147,6 +152,8 @@ public class MarsViewerFX extends BorderPane {
 
 	private static final int MAX_CACHED_DISPLAY_IMAGES = 8;
 	private static final int FAST_TIME_STEP = 10;
+	private static final int READ_TILE = 128;
+	private static final long BLOCK_TIMEOUT_NANOS = 10_000_000_000L;
 	private static final double HIT_TOLERANCE = 7;
 	private static final String INFO_STYLE =
 		"-fx-text-fill: white; -fx-background-color: rgba(0,0,0,0.45); -fx-padding: 1 6 1 6; -fx-font-family: monospace;";
@@ -532,8 +539,12 @@ public class MarsViewerFX extends BorderPane {
 		final int t = state.getCurrentTimepoint();
 		contrastExecutor.submit(() -> {
 			try {
-				final Bounds range = ViewerSetup.estimateSourceRange(source
-					.getLoadedSource(), t, 0.001, 0.999);
+				final RandomAccessibleInterval<UnsignedShortType> shown = readShown(
+					source, t);
+				if (disposed) return;
+				final Bounds range = shown != null ? ViewerSetup.estimateRange(shown,
+					0.001, 0.999) : ViewerSetup.estimateSourceRange(source
+						.getLoadedSource(), t, 0.001, 0.999);
 				Platform.runLater(() -> {
 					// Another record may be shown by now.
 					if (filteredSources.get(soc) == source) consumer.accept(range);
@@ -543,6 +554,85 @@ public class MarsViewerFX extends BorderPane {
 				if (!disposed) e.printStackTrace();
 			}
 		});
+	}
+
+	/**
+	 * Copies the pixels of a tile, or requests the first block that is missing.
+	 *
+	 * @return false if a block is missing.
+	 */
+	private static boolean copyTile(
+		final RandomAccessibleInterval<VolatileUnsignedShortType> plane,
+		final RandomAccessibleInterval<UnsignedShortType> copy,
+		final Interval tile)
+	{
+		final net.imglib2.Cursor<VolatileUnsignedShortType> in = Views
+			.flatIterable(Views.interval(plane, tile)).cursor();
+		final net.imglib2.Cursor<UnsignedShortType> out = Views.flatIterable(Views
+			.interval(copy, tile)).cursor();
+		while (in.hasNext()) {
+			final VolatileUnsignedShortType pixel = in.next();
+			if (!pixel.isValid()) return false;
+			out.next().set(pixel.get());
+		}
+		return true;
+	}
+
+	/**
+	 * Copies a plane out of the blocks loaded for the screen. Blocks that are
+	 * missing are requested all at once and waited for. Reading the loaded version
+	 * of the source would request them one after the other, which takes long if
+	 * they come over the network.
+	 *
+	 * @return the plane, or null if it can't be read this way.
+	 */
+	private RandomAccessibleInterval<UnsignedShortType> readShown(
+		final Source<?> source, final int t)
+	{
+		if (!(source.getType() instanceof VolatileUnsignedShortType) || !source
+			.isPresent(t)) return null;
+		@SuppressWarnings("unchecked")
+		final RandomAccessibleInterval<VolatileUnsignedShortType> image =
+			(RandomAccessibleInterval<VolatileUnsignedShortType>) source.getSource(t,
+				source.getNumMipmapLevels() - 1);
+		final RandomAccessibleInterval<VolatileUnsignedShortType> plane = Views
+			.zeroMin(Views.hyperSlice(image, 2, ViewerSetup.middlePlane(image)));
+		final long width = plane.dimension(0), height = plane.dimension(1);
+		final Img<UnsignedShortType> copy = ArrayImgs.unsignedShorts(width, height);
+
+		final List<Interval> missingTiles = new ArrayList<>();
+		for (long y = 0; y < height; y += READ_TILE)
+			for (long x = 0; x < width; x += READ_TILE)
+				missingTiles.add(Intervals.createMinMax(x, y, Math.min(width, x +
+					READ_TILE) - 1, Math.min(height, y + READ_TILE) - 1));
+
+		int fewestMissing = Integer.MAX_VALUE;
+		long lastProgress = System.nanoTime();
+		long pause = 20;
+		while (!disposed) {
+			missingTiles.removeIf(tile -> copyTile(plane, copy, tile));
+			final int missing = missingTiles.size();
+			if (missing == 0) return copy;
+
+			final long now = System.nanoTime();
+			if (missing < fewestMissing) {
+				fewestMissing = missing;
+				lastProgress = now;
+				pause = 20;
+			}
+			// A block that can't be read never arrives.
+			else if (now - lastProgress > BLOCK_TIMEOUT_NANOS) return null;
+			// Blocks that failed are requested again, so not too often.
+			else pause = Math.min(1000, pause * 2);
+			try {
+				Thread.sleep(pause);
+			}
+			catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return null;
+			}
+		}
+		return null;
 	}
 
 	/**
