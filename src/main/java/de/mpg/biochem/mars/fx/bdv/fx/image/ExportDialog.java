@@ -85,7 +85,8 @@ class ExportDialog extends Dialog<ButtonType> {
 	static void open(final MarsImagePane pane, final Window owner) {
 		final MarsViewerFX viewer = pane.getViewer();
 		final Interval range = getImageRegion(viewer);
-		viewer.selectRegion(getInitialRegion(pane), range, true).thenAccept(region -> {
+		viewer.selectRegion(getInitialRegion(viewer.getVisibleRegion(), range),
+			range, true).thenAccept(region -> {
 			// Another record may be shown by now.
 			if (region == null || viewer != pane.getViewer() || viewer.state()
 				.getSources().isEmpty()) return;
@@ -312,18 +313,21 @@ class ExportDialog extends Dialog<ButtonType> {
 				.realMax(1)), 0);
 	}
 
-	/** 60% of the view, around the selected molecule if it has a position. */
-	private static Interval getInitialRegion(final MarsImagePane pane) {
-		final Interval view = pane.currentViewImageCoordinates();
-		final double[] position = pane.getMoleculePosition();
-		final double centerX = position != null ? position[0] : (view.min(0) + view
-			.max(0)) / 2.0;
-		final double centerY = position != null ? position[1] : (view.min(1) + view
-			.max(1)) / 2.0;
-		final double halfWidth = 0.3 * view.dimension(0);
-		final double halfHeight = 0.3 * view.dimension(1);
-		return Intervals.createMinMax((long) (centerX - halfWidth),
-			(long) (centerY - halfHeight), 0, (long) (centerX + halfWidth),
-			(long) (centerY + halfHeight), 0);
+	/**
+	 * The central 60% of the part of the image in view, so that the box can always
+	 * be seen. All of the image if none of it is in view.
+	 */
+	static Interval getInitialRegion(final Interval view, final Interval image) {
+		final long[] min = new long[3];
+		final long[] max = new long[3];
+		for (int d = 0; d < 2; d++) {
+			final long first = Math.max(view.min(d), image.min(d));
+			final long last = Math.min(view.max(d), image.max(d));
+			if (first >= last) return image;
+			min[d] = Math.round(first + 0.2 * (last - first));
+			max[d] = Math.round(first + 0.8 * (last - first));
+		}
+		return Intervals.createMinMax(min[0], min[1], min[2], max[0], max[1],
+			max[2]);
 	}
 }
