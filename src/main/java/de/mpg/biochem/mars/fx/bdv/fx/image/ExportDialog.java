@@ -290,7 +290,7 @@ class ExportDialog extends Dialog<ButtonType> {
 					"There is not enough memory for this region. Select a smaller region or fewer time points.")
 						.show());
 			}
-		}, "Exporting region...", false);
+		}, "Exporting region...");
 	}
 
 	// ---------------------------------------------------------------------

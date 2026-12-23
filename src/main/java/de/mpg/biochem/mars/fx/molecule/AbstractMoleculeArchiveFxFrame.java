@@ -951,18 +951,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 	}
 
 	public void runTask(Runnable process, String message) {
-		runTask(process, message, true);
-	}
-
-	/**
-	 * Locks the archive while a task runs in the background.
-	 *
-	 * @param showTime whether to show the time left, if the task sets its
-	 *          progress.
-	 */
-	public void runTask(Runnable process, String message, boolean showTime) {
 		lockFX(message);
-		marsSpinning.setTimeShown(showTime);
 
 		Task<Void> task = new Task<Void>() {
 

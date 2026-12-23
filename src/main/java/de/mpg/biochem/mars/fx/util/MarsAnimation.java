@@ -69,7 +69,6 @@ public class MarsAnimation extends BorderPane {
 	private TranslateTransition animation;
 	private double progress = -1;
 	private final RemainingTime remainingTime = new RemainingTime();
-	private boolean timeShown = true;
 	private final Timeline timeline;
 	private final Text countdownLabel = new Text("");
 	private final ProgressBar progressBar = new ProgressBar();
@@ -195,8 +194,7 @@ public class MarsAnimation extends BorderPane {
 	}
 
 	private void update() {
-		countdownLabel.setText(timeShown ? RemainingTime.format(remainingTime.get(
-			now())) : "");
+		countdownLabel.setText(RemainingTime.format(remainingTime.get(now())));
 		progressBar.setVisible(progress >= 0);
 		if (progress >= 0) progressBar.setProgress(progress);
 	}
@@ -210,16 +208,10 @@ public class MarsAnimation extends BorderPane {
 		return System.nanoTime() / 1e9;
 	}
 
-	/** Whether the time left is shown, until it is started again. */
-	public void setTimeShown(final boolean timeShown) {
-		this.timeShown = timeShown;
-	}
-
 	public void play() {
 		remainingTime.reset();
 		animation.play();
 		progress = -1;
-		timeShown = true;
 		// Nothing of the task before.
 		update();
 		timeline.play();
