@@ -236,7 +236,8 @@ class WebViewPreview implements MarkdownPreviewPane.Preview {
 	@Override
 	public void scrollY(PreviewContext context, double value) {
 		runWhenLoaded(() -> {
-			webView.getEngine().executeScript("preview.scrollTo(" + value + ");");
+			webView.getEngine().executeScript(ifLoaded("preview.scrollTo(" + value +
+				")"));
 		});
 	}
 
@@ -251,7 +252,15 @@ class WebViewPreview implements MarkdownPreviewPane.Preview {
 	}
 
 	private String highlightNodesAt(IndexRange range) {
-		return "preview.highlightNodesAt(" + range.getEnd() + ")";
+		return ifLoaded("preview.highlightNodesAt(" + range.getEnd() + ")");
+	}
+
+	/**
+	 * Skips a call of preview.js if the page does not have it (yet). A page can
+	 * report that it is loaded before, for example when several are loading.
+	 */
+	private static String ifLoaded(String call) {
+		return "if (window.preview) " + call + ";";
 	}
 
 	private String anchorFixer() {
