@@ -59,6 +59,7 @@ import bdv.util.volatiles.VolatileViews;
 import bdv.viewer.Interpolation;
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.ImageFilter;
+import de.mpg.biochem.mars.n5.BlockSource;
 import de.mpg.biochem.mars.n5.MarsSingleTimePointN5Source;
 
 /**
@@ -69,7 +70,7 @@ import de.mpg.biochem.mars.n5.MarsSingleTimePointN5Source;
  *
  * @param <V> pixel type shown.
  */
-class FilteredSource<V> implements Source<V> {
+class FilteredSource<V> implements Source<V>, BlockSource {
 
 	private static final int TILE = 128;
 	private static final int LARGE_TILE = 256;
@@ -136,6 +137,21 @@ class FilteredSource<V> implements Source<V> {
 		return supportsFilter() && getFilter().isActive();
 	}
 
+	/** The tiles that are filtered at once, or else the blocks that are loaded. */
+	@Override
+	public int[] getBlockSize() {
+		if (isFiltered()) {
+			final int tile = getTile(getFilter());
+			return new int[] { tile, tile };
+		}
+		return source instanceof BlockSource ? ((BlockSource) source)
+			.getBlockSize() : null;
+	}
+
+	private static int getTile(final ImageFilter filter) {
+		return filter.size > 16 ? LARGE_TILE : TILE;
+	}
+
 	/** The source as shown, but with every pixel present when it is read. */
 	Source<?> getLoadedSource() {
 		if (loaded == null) return source;
@@ -179,7 +195,7 @@ class FilteredSource<V> implements Source<V> {
 		final RandomAccessibleInterval<T> image = Views.zeroMin(input);
 		final int[] tile = new int[image.numDimensions()];
 		Arrays.fill(tile, 1);
-		tile[0] = tile[1] = filter.size > 16 ? LARGE_TILE : TILE;
+		tile[0] = tile[1] = getTile(filter);
 		final CellLoader<T> loader = cell -> {
 			final long[] min = Intervals.minAsLongArray(cell);
 			final long[] max = Intervals.maxAsLongArray(cell);

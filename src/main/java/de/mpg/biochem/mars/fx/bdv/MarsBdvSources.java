@@ -189,8 +189,12 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 		return sharedQueue;
 	}
 
-	/** Closes the N5 readers. Cached sources must not be used afterwards. */
+	/**
+	 * Closes the N5 readers and stops the threads that load blocks. Cached sources
+	 * must not be used afterwards.
+	 */
 	public synchronized void close() {
+		sharedQueue.shutdown();
 		sourceLoader.close();
 		viewSources.clear();
 		exportSources.clear();

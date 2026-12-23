@@ -29,6 +29,7 @@
 package de.mpg.biochem.mars.fx.bdv.commands;
 
 import bdv.viewer.Source;
+import de.mpg.biochem.mars.fx.bdv.BlockLoader;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.dialogs.RegionCommand;
@@ -387,6 +388,7 @@ Initializable, Previewable, RegionCommand
 			progressInteger.incrementAndGet();
 			return new ArrayList<>();
 		}
+		BlockLoader.load(bdvSource, t, localInterval);
 		RandomAccessibleInterval<T> imgInterval = Views.interval(rawImg, localInterval);
 
 		//The filters and thresholds below are deliberately single-threaded. The

@@ -33,11 +33,9 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import net.imagej.ops.OpService;
 import net.imglib2.Interval;
@@ -69,6 +67,7 @@ import org.scijava.widget.Button;
 import org.scijava.widget.NumberWidget;
 
 import bdv.viewer.Source;
+import de.mpg.biochem.mars.fx.bdv.BlockLoader;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.dialogs.RegionCommand;
@@ -285,41 +284,19 @@ Initializable, Previewable, RegionCommand
 		
 			long timepoints = dims[dims.length - 1];
 			
-			ConcurrentMap<Integer, List<Peak>> peaks = new ConcurrentHashMap<Integer, List<Peak>>();
-			
-			List<Integer> processTimePoints = new ArrayList<Integer>();
-			List<Runnable> tasks = new ArrayList<Runnable>();
+			final List<int[]> excluded = excludeTimePoints;
+			List<Integer> timePointsToSearch = new ArrayList<>();
 			for (int t = 0; t < timepoints; t++) {
-				boolean processedTimePoint = true;
-				for (int index = 0; index < excludeTimePoints.size(); index++)
-					if (excludeTimePoints.get(index)[0] <= t && t <= excludeTimePoints.get(
-						index)[1])
-					{
-						processedTimePoint = false;
-						break;
-					}
-
-				if (processedTimePoint) {
-					List<Peak> peaksInT = findPeaksInT(t, useDogFilter, integrate, integrateAllSources);
-					if (peaksInT.size() > 0) {
-						processTimePoints.add(t);
-						final int theT = t;
-						
-						tasks.add(() -> peaks.put(theT, peaksInT));
-					}
-				}
+				final int theT = t;
+				if (excluded.stream().noneMatch(range -> range[0] <= theT &&
+					theT <= range[1])) timePointsToSearch.add(t);
 			}
 
-			try {
-				ExecutorService threadPool = Executors.newFixedThreadPool(1);
-				tasks.forEach(task -> threadPool.submit(task));
-				threadPool.shutdown();
-				threadPool.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS);
-			}
-			catch (InterruptedException exc) {
-				exc.printStackTrace();
-			}
-			
+			TreeMap<Integer, List<Peak>> peaksFound = TimePoints.find(timePointsToSearch,
+				t -> findPeaksInT(t, useDogFilter, integrate, integrateAllSources));
+			ConcurrentMap<Integer, List<Peak>> peaks = new ConcurrentHashMap<>(peaksFound);
+			List<Integer> processTimePoints = new ArrayList<>(peaksFound.keySet());
+
 			PeakTracker tracker = new PeakTracker(maxDifferenceX, maxDifferenceY, maxDifferenceT,
 				minimumDistance, minTrajectoryLength, true, logService, 1);
 			
@@ -510,6 +487,7 @@ Initializable, Previewable, RegionCommand
 		
 		Interval localInterval = BdvSourceIntervals.globalToSource(interval, bdvSourceTransform, img);
 		if (Intervals.isEmpty(localInterval)) return new ArrayList<Peak>();
+		BlockLoader.load(bdvSource, t, localInterval);
 		RandomAccessibleInterval<T> imgView = Views.interval(img, localInterval);
 		
 		RandomAccessibleInterval<FloatType> filteredImg = (useDogFilter) ? MarsImageUtils.dogFilter(imgView, dogFilterRadius, 1) : null;
@@ -568,6 +546,8 @@ Initializable, Previewable, RegionCommand
 
 		final AffineTransform3D otherTransform = new AffineTransform3D();
 		otherBdvSource.getSourceTransform(t, 0, otherTransform);
+		BlockLoader.load(otherBdvSource, t, BdvSourceIntervals.globalToSource(
+			interval, otherTransform, otherImg));
 
 		List<Peak> otherSourcePeaks = new ArrayList<Peak>();
 		for (Peak peak : peaks) {

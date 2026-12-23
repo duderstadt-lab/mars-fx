@@ -57,6 +57,10 @@ import net.imglib2.type.numeric.IntegerType;
 import net.imglib2.RandomAccessibleInterval;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.Arrays;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import net.imglib2.Volatile;
 import net.imglib2.realtransform.AffineTransform3D;
 import net.imglib2.util.Intervals;
@@ -87,11 +91,13 @@ import bdv.viewer.ViewerStateChange;
 import bdv.viewer.render.MultiResolutionRenderer;
 import bdv.viewer.render.PainterThread;
 import bdv.viewer.render.RenderTarget;
+import de.mpg.biochem.mars.fx.bdv.BlockLoader;
 import de.mpg.biochem.mars.fx.bdv.ImageFilter;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
 import de.mpg.biochem.mars.fx.bdv.ViewerSetup;
+import de.mpg.biochem.mars.fx.bdv.commands.BdvSourceIntervals;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.util.FijiLuts;
 import javafx.application.Platform;
@@ -193,6 +199,16 @@ public class MarsViewerFX extends BorderPane {
 	private final List<Consumer<SourceAndConverter<?>>> filterListeners =
 		new CopyOnWriteArrayList<>();
 	private SharedQueue filterQueue;
+	// Loads the time point that will probably be shown next.
+	private final ExecutorService preloader = new ThreadPoolExecutor(1, 1, 0,
+		TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
+			final Thread thread = new Thread(r, "MarsViewerFX preloader");
+			thread.setDaemon(true);
+			return thread;
+		}, new ThreadPoolExecutor.DiscardPolicy());
+	private final AtomicLong preloadRequest = new AtomicLong();
+	// Only used by the preloader.
+	private int lastTimepoint = 0;
 	private ExecutorService contrastExecutor;
 
 	private final Pane canvasPane;
@@ -498,6 +514,7 @@ public class MarsViewerFX extends BorderPane {
 
 	/** Removes all sources and ends the selection of a region. */
 	public void clearSources() {
+		preloadRequest.incrementAndGet();
 		state.clearSources();
 		filteredSources.clear();
 		Platform.runLater(() -> {
@@ -511,7 +528,7 @@ public class MarsViewerFX extends BorderPane {
 	 * {@link #autoContrast} does for one.
 	 */
 	public void autoContrastAll() {
-		state.getSources().forEach(this::autoContrast);
+		new ArrayList<>(state.getSources()).forEach(this::autoContrast);
 	}
 
 	/**
@@ -644,8 +661,11 @@ public class MarsViewerFX extends BorderPane {
 	 * @param source fully loaded version of the first source.
 	 */
 	public void initBrightness(final Source<?> source) {
-		final Bounds range = ViewerSetup.estimateSourceRange(source, state
-			.getCurrentTimepoint(), 0.001, 0.999);
+		final int t = state.getCurrentTimepoint();
+		if (source.isPresent(t)) BlockLoader.load(source, t, source.getSource(t,
+			0));
+		final Bounds range = ViewerSetup.estimateSourceRange(source, t, 0.001,
+			0.999);
 		for (ConverterSetup setup : getConverterSetupList())
 			setup.setDisplayRange(range.getMinBound(), range.getMaxBound());
 	}
@@ -927,6 +947,7 @@ public class MarsViewerFX extends BorderPane {
 		disposed = true;
 		rendering = false;
 		valueReader.shutdownNow();
+		preloader.shutdownNow();
 		painterThread.interrupt();
 		renderer.kill();
 		renderingExecutorService.shutdown();
@@ -1627,6 +1648,8 @@ public class MarsViewerFX extends BorderPane {
 	private void viewerStateChanged(final ViewerStateChange change) {
 		switch (change) {
 			case CURRENT_TIMEPOINT_CHANGED:
+				preloadNextTimepoint();
+				// Falls through.
 			case NUM_TIMEPOINTS_CHANGED:
 				Platform.runLater(this::updateTimeControls);
 				requestRepaint();
@@ -1648,6 +1671,45 @@ public class MarsViewerFX extends BorderPane {
 			default:
 				requestRepaint();
 				break;
+		}
+	}
+
+	/**
+	 * Loads the part of the image in view at the next time point, in the direction
+	 * the user moved last, so that it can be shown at once. Returns at once. What
+	 * was requested for another time point is left out.
+	 */
+	public void preloadNextTimepoint() {
+		final long request = preloadRequest.incrementAndGet();
+		if (disposed || !rendering) return;
+		preloader.execute(() -> {
+			final BooleanSupplier outdated = () -> disposed || request !=
+				preloadRequest.get();
+			if (outdated.getAsBoolean()) return;
+			final int t = state.getCurrentTimepoint();
+			final int next = t < lastTimepoint ? t - 1 : t + 1;
+			lastTimepoint = t;
+			// What is shown now comes first.
+			preload(t, outdated);
+			if (next >= 0 && next < state.getNumTimepoints()) preload(next,
+				outdated);
+		});
+	}
+
+	private void preload(final int t, final BooleanSupplier outdated) {
+		if (outdated.getAsBoolean() || canvasWidth <= 0 || canvasHeight <= 0)
+			return;
+		final Interval view = getVisibleRegion();
+		// A copy, since another record may be shown meanwhile.
+		for (SourceAndConverter<?> soc : state.snapshot().getActiveSources()) {
+			final FilteredSource<?> filtered = filteredSources.get(soc);
+			if (filtered == null || outdated.getAsBoolean()) continue;
+			final Source<?> source = filtered.getRaw();
+			if (!source.isPresent(t)) continue;
+			final AffineTransform3D transform = new AffineTransform3D();
+			source.getSourceTransform(t, 0, transform);
+			BlockLoader.load(source, t, BdvSourceIntervals.globalToSource(view,
+				transform, source.getSource(t, 0)), outdated);
 		}
 	}
 

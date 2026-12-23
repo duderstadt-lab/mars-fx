@@ -58,6 +58,7 @@ import org.scijava.ui.UIService;
 import org.scijava.widget.Button;
 
 import bdv.viewer.Source;
+import de.mpg.biochem.mars.fx.bdv.BlockLoader;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.dialogs.RegionCommand;
@@ -267,6 +268,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		
 		Interval localInterval = BdvSourceIntervals.globalToSource(interval, bdvSourceTransform, img);
 		if (Intervals.isEmpty(localInterval)) return new ArrayList<DNASegment>();
+		BlockLoader.load(bdvSource, t, localInterval);
 		RandomAccessibleInterval<T> imgView = Views.interval(img, localInterval);
 		
 		List<DNASegment> dnas = dnaFinder.findDNAs(imgView, imgView, t, 1);

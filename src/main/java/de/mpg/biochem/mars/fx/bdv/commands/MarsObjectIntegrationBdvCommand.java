@@ -188,6 +188,7 @@ Initializable, Previewable, ImageCommand
 	// tiles would silently drop regions from the integration. Sources are
 	// loaded here directly, independent of which metadata record the BDV
 	// viewer happens to have displayed, so integrate-all covers every record.
+	// The loader uses the blocks of the viewer for the records it has open.
 	private final MarsN5SourceLoader sourceLoader = new MarsN5SourceLoader();
 	private final Map<String, Map<String, Source>> recordSources = new HashMap<>();
 

@@ -42,6 +42,7 @@ import net.imglib2.realtransform.RealViews;
 import net.imglib2.type.numeric.RealType;
 import net.imglib2.type.numeric.integer.UnsignedByteType;
 import net.imglib2.type.numeric.integer.UnsignedShortType;
+import net.imglib2.util.Intervals;
 import net.imglib2.view.Views;
 
 import bdv.viewer.Interpolation;
@@ -55,6 +56,8 @@ import ij.process.FloatProcessor;
 import ij.process.ImageProcessor;
 import ij.process.LUT;
 import ij.process.ShortProcessor;
+import de.mpg.biochem.mars.fx.bdv.BlockLoader;
+import de.mpg.biochem.mars.fx.bdv.commands.BdvSourceIntervals;
 
 /**
  * Copies a region of sources to an ImageJ image, one channel for each source.
@@ -176,6 +179,9 @@ final class ImageExport {
 			Interpolation.NLINEAR);
 		final AffineTransform3D transform = new AffineTransform3D();
 		typed.getSourceTransform(t, 0, transform);
+		// With the neighbors for the interpolation.
+		BlockLoader.load(source, t, BdvSourceIntervals.globalToSource(Intervals
+			.expand(region, 1), transform, source.getSource(t, 0)));
 		final RandomAccess<T> access = Views.raster(RealViews.affine(image,
 			transform)).randomAccess();
 

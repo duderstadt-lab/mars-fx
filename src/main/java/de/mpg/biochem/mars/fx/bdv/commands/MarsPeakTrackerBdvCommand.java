@@ -63,6 +63,7 @@ import org.scijava.widget.ChoiceWidget;
 import org.scijava.widget.NumberWidget;
 
 import bdv.viewer.Source;
+import de.mpg.biochem.mars.fx.bdv.BlockLoader;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
@@ -465,6 +466,7 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 			if (Intervals.isEmpty(localInterval)) return new ArrayList<>();
 			imgView = Views.interval(img, localInterval);
 		}
+		BlockLoader.load(bdvSource, t, imgView);
 
 		RandomAccessibleInterval<FloatType> filteredImg = (useDogFilter)
 			? MarsImageUtils.dogFilter(imgView, dogFilterRadius, 1) : null;
@@ -518,6 +520,9 @@ public class MarsPeakTrackerBdvCommand extends InteractiveCommand implements
 
 		final AffineTransform3D otherTransform = new AffineTransform3D();
 		otherBdvSource.getSourceTransform(t, 0, otherTransform);
+		BlockLoader.load(otherBdvSource, t, region.equals(SELECTED_REGION)
+			? BdvSourceIntervals.globalToSource(interval, otherTransform, otherImg)
+			: otherImg);
 
 		List<Peak> otherSourcePeaks = new ArrayList<>();
 		for (Peak peak : peaks) {

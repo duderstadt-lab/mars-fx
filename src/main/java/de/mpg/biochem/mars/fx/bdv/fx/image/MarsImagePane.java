@@ -589,6 +589,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 					else if (!centerWhenLoaded || !centerOnMolecule()) viewer
 						.setFullView();
 					nextView = null;
+					viewer.preloadNextTimepoint();
 					CommandPanel.recordChanged(this);
 				});
 			}
