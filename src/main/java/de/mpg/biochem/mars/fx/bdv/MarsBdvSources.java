@@ -52,6 +52,7 @@ import bdv.viewer.SourceAndConverter;
 import de.mpg.biochem.mars.metadata.MarsBdvSource;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.n5.MarsN5SourceLoader;
+import de.mpg.biochem.mars.n5.SharedN5Source;
 import mpicbg.spim.data.SpimDataException;
 import mpicbg.spim.data.registration.ViewRegistration;
 import mpicbg.spim.data.sequence.ViewId;
@@ -62,7 +63,8 @@ import mpicbg.spim.data.sequence.ViewId;
  * <p>
  * For each record two lists are kept: the sources to show in a viewer
  * (volatile if requested, so they load progressively) and the non-volatile
- * sources used for export and pixel scanning. N5 sources are loaded with
+ * sources used for export and pixel scanning. Both share the blocks they load,
+ * so what is on screen is not read again. N5 sources are loaded with
  * {@link MarsN5SourceLoader}; anything else is opened as a BDV XML (SpimData)
  * dataset.
  *
@@ -103,6 +105,7 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 	 * @throws IOException if an N5 source cannot be opened. Nothing is cached
 	 *           for the record in that case.
 	 */
+	@SuppressWarnings("unchecked")
 	public synchronized void load(final MarsMetadata meta) throws IOException {
 		if (viewSources.containsKey(meta.getUID())) return;
 
@@ -112,9 +115,11 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 		for (MarsBdvSource marsSource : meta.getBdvSources()) {
 			if (marsSource.isN5()) {
 				if (useVolatile) {
-					sources.add(sourceLoader.loadN5VolatileSource(marsSource, meta,
-						sharedQueue));
-					sourcesForExport.add(sourceLoader.loadN5Source(marsSource, meta));
+					final SharedN5Source<T> shared = sourceLoader.loadN5SharedSource(
+						marsSource, meta, sharedQueue);
+					// The viewer gets the volatile type of T.
+					sources.add((Source<T>) shared.getVolatileSource());
+					sourcesForExport.add(shared.getSource());
 				}
 				else {
 					final Source<T> source = sourceLoader.loadN5Source(marsSource, meta);
