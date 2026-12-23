@@ -96,7 +96,10 @@ public class KymographSettings {
 	public double filterSize = 2;
 	// Montage only, 0 means all channels
 	public int filterChannel = 0;
+	// The factor, 1 means none
 	public double interpolation = 1;
+	// Bicubic instead of linear
+	public boolean bicubicInterpolation = false;
 	public boolean verticalReflection = false;
 	public boolean horizontalReflection = false;
 

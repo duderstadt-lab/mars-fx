@@ -65,6 +65,7 @@ import de.mpg.biochem.mars.fx.molecule.moleculesTab.kymograph.KymographSettings.
 import de.mpg.biochem.mars.fx.molecule.moleculesTab.kymograph.KymographSettings.Filter;
 import de.mpg.biochem.mars.fx.molecule.moleculesTab.kymograph.KymographSettings.FrameReduction;
 import de.mpg.biochem.mars.fx.molecule.moleculesTab.kymograph.KymographSettings.Mode;
+import de.mpg.biochem.mars.fx.util.ProgressIndicators;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.molecule.MoleculeArchive;
@@ -96,7 +97,6 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
-import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
@@ -137,14 +137,12 @@ public class KymographPane {
 	private final SplitPane rootPane;
 	private final VBox sectionsBox;
 	private final StackPane figurePane;
-	private final ImageView imageView;
-	private final ScrollPane imageScrollPane;
+	private final FigureView figureView;
 	private final Label placeholderLabel;
 	private final TextArea errorArea;
 	private final VBox busyBox;
 	private final Label busyLabel;
 	private final Label statusLabel;
-	private final ToggleButton fitButton;
 	private final Button generateButton;
 	private final MenuButton exportButton;
 	private final Button addToCommentsButton;
@@ -174,6 +172,11 @@ public class KymographPane {
 	private final List<Runnable> visibilityUpdaters = new ArrayList<>();
 	private final List<Section> sections = new ArrayList<>();
 
+	/** How pixels are added when the image is enlarged. */
+	private enum Interpolation {
+			NONE, LINEAR, BICUBIC
+	}
+
 	/** How the time points of a montage are arranged. */
 	private enum Arrangement {
 			SINGLE_ROW, SINGLE_COLUMN, GRID
@@ -181,6 +184,8 @@ public class KymographPane {
 
 	// Columns used when switching the montage to a grid.
 	private int gridColumns = 5;
+	// The factor used when interpolation is turned on.
+	private double interpolationFactor = 2;
 
 	private static final double SPINNER_WIDTH = 76;
 	private static final double COMBO_WIDTH = 116;
@@ -269,31 +274,29 @@ public class KymographPane {
 		settingsPane.setPrefWidth(330);
 
 		// Center figure
-		imageView = new ImageView();
-		imageView.setPreserveRatio(true);
-		imageView.setSmooth(true);
-		StackPane imageHolder = new StackPane(imageView);
-		imageScrollPane = new ScrollPane(imageHolder);
-		imageScrollPane.setPannable(true);
-		imageHolder.minWidthProperty().bind(imageScrollPane.widthProperty().subtract(
-			2));
-		imageHolder.minHeightProperty().bind(imageScrollPane.heightProperty()
-			.subtract(2));
+		figureView = new FigureView();
 
-		fitButton = new ToggleButton("Fit");
-		fitButton.setSelected(true);
+		ToggleButton fitButton = new ToggleButton("Fit");
 		fitButton.setTooltip(new Tooltip("Fit the figure to the window."));
 		ToggleButton actualSizeButton = new ToggleButton("1:1");
 		actualSizeButton.setTooltip(new Tooltip("Show the figure at actual size."));
-		ToggleGroup zoomGroup = new ToggleGroup();
-		fitButton.setToggleGroup(zoomGroup);
-		actualSizeButton.setToggleGroup(zoomGroup);
-		zoomGroup.selectedToggleProperty().addListener((ob, o, n) -> {
-			if (n == null) o.setSelected(true);
-			updateZoom();
+		// Neither is selected after zooming. Clicking the selected one keeps it.
+		Runnable updateButtons = () -> {
+			fitButton.setSelected(figureView.fittedProperty().get());
+			actualSizeButton.setSelected(figureView.actualSizeProperty().get());
+		};
+		figureView.fittedProperty().addListener((ob, o, n) -> updateButtons.run());
+		figureView.actualSizeProperty().addListener((ob, o, n) -> updateButtons
+			.run());
+		fitButton.setOnAction(e -> {
+			figureView.fit();
+			updateButtons.run();
 		});
-		imageScrollPane.viewportBoundsProperty().addListener((ob, o,
-			n) -> updateZoom());
+		actualSizeButton.setOnAction(e -> {
+			figureView.showActualSize();
+			updateButtons.run();
+		});
+		updateButtons.run();
 
 		placeholderLabel = new Label();
 		placeholderLabel.setWrapText(true);
@@ -306,6 +309,8 @@ public class KymographPane {
 
 		ProgressIndicator progressIndicator = new ProgressIndicator();
 		progressIndicator.setMaxSize(60, 60);
+		// Otherwise the theme draws a box behind the spinner.
+		ProgressIndicators.makeTransparent(progressIndicator);
 		busyLabel = new Label();
 		busyLabel.setWrapText(true);
 		Button cancelButton = new Button("Cancel");
@@ -316,7 +321,7 @@ public class KymographPane {
 		busyBox.setStyle("-fx-background-color: rgba(127, 127, 127, 0.25);");
 		busyBox.setVisible(false);
 
-		figurePane = new StackPane(imageScrollPane, placeholderLabel, errorArea,
+		figurePane = new StackPane(figureView, placeholderLabel, errorArea,
 			busyBox);
 
 		statusLabel = new Label();
@@ -403,6 +408,7 @@ public class KymographPane {
 			settings = stored;
 			updateMoleculeInfo();
 		}
+		else showPixelRangesOf(figure);
 		pushSettings();
 		showFigure(figure);
 		if (figure == null && molecule != null && autoGenerateCheckBox
@@ -417,6 +423,21 @@ public class KymographPane {
 	public void onArchiveLocked() {
 		autoGenerateDelay.stop();
 		if (busy) cancel();
+	}
+
+	/**
+	 * Use the pixel ranges of the figure, or none without a figure, so the
+	 * settings kept from another record don't come with its pixel ranges.
+	 */
+	private void showPixelRangesOf(MarsFigure figure) {
+		KymographSettings stored = figure == null ? null : KymographSettings
+			.fromJson(figure.getSettings());
+		for (ChannelSettings channel : settings.channels) {
+			ChannelSettings from = stored == null ? null : stored.channels.stream()
+				.filter(c -> c.channel == channel.channel).findFirst().orElse(null);
+			channel.pixelMin = from == null ? null : from.pixelMin;
+			channel.pixelMax = from == null ? null : from.pixelMax;
+		}
 	}
 
 	private MarsFigure getFigure() {
@@ -512,10 +533,10 @@ public class KymographPane {
 		if (result.getSourceImage() != null) sourceImages.put(sourceKey, result
 			.getSourceImage());
 		applyDisplayRanges(jobSettings, result);
-		applyDisplayRanges(settings, result);
-		// A cached image has the same pixel and automatic ranges, so the controls
-		// are left alone rather than rebuilt under the mouse.
-		if (result.getSourceImage() != null) pushSettings();
+		boolean rangesChanged = applyDisplayRanges(settings, result);
+		// While the same image is formatted again, the controls are left alone
+		// rather than rebuilt under the mouse.
+		if (result.getSourceImage() != null || rangesChanged) pushSettings();
 
 		if (molecule == null || !molecule.getUID().equals(UID)) return;
 
@@ -528,14 +549,20 @@ public class KymographPane {
 		showFigure(figure);
 	}
 
-	private static void applyDisplayRanges(KymographSettings s,
+	/**
+	 * @return Whether an automatic range or a pixel range is different now.
+	 */
+	private static boolean applyDisplayRanges(KymographSettings s,
 		KymographScriptRunner.Result result)
 	{
+		boolean changed = false;
 		for (Map.Entry<Integer, double[]> range : result.getDisplayRanges()
 			.entrySet())
 		{
 			ChannelSettings channel = s.getChannel(range.getKey());
 			if (channel.autoDisplayRange) {
+				changed |= channel.displayRangeMin != range.getValue()[0] ||
+					channel.displayRangeMax != range.getValue()[1];
 				channel.displayRangeMin = range.getValue()[0];
 				channel.displayRangeMax = range.getValue()[1];
 			}
@@ -545,9 +572,12 @@ public class KymographPane {
 			.entrySet())
 		{
 			ChannelSettings channel = s.getChannel(range.getKey());
+			changed |= !Double.valueOf(range.getValue()[0]).equals(channel.pixelMin) ||
+				!Double.valueOf(range.getValue()[1]).equals(channel.pixelMax);
 			channel.pixelMin = range.getValue()[0];
 			channel.pixelMax = range.getValue()[1];
 		}
+		return changed;
 	}
 
 	// ---------------------------------------------------------------------
@@ -676,7 +706,7 @@ public class KymographPane {
 		busyBox.setVisible(busy && showOverlay);
 		// Keep the busy message clear of the placeholder or error text behind it.
 		if (busy) errorArea.setVisible(false);
-		placeholderLabel.setVisible(!busy && imageView.getImage() == null &&
+		placeholderLabel.setVisible(!busy && figureView.getImage() == null &&
 			!errorArea.isVisible());
 		busyLabel.setText(message);
 		generateButton.setText(busy ? "Cancel" : "Generate");
@@ -706,8 +736,8 @@ public class KymographPane {
 	private void showFigure(MarsFigure figure) {
 		errorArea.setVisible(false);
 		Image image = figure != null ? decode(figure.getImage()) : null;
-		imageView.setImage(image);
-		imageScrollPane.setVisible(image != null);
+		figureView.setImage(image);
+		figureView.setVisible(image != null);
 		placeholderLabel.setVisible(image == null);
 		if (archiveType == null) placeholderLabel.setText(
 			"Figures are not available for this archive.");
@@ -728,29 +758,13 @@ public class KymographPane {
 		generateButton.setDisable(archiveType == null || molecule == null);
 		batchButton.setDisable(archiveType == null);
 		addToCommentsButton.setDisable(archiveType == null || molecule == null);
-		updateZoom();
 	}
 
 	private void showError(String error) {
-		imageScrollPane.setVisible(false);
+		figureView.setVisible(false);
 		placeholderLabel.setVisible(false);
 		errorArea.setText("The figure could not be generated.\n\n" + error);
 		errorArea.setVisible(true);
-	}
-
-	private void updateZoom() {
-		Image image = imageView.getImage();
-		if (image == null) return;
-		if (fitButton.isSelected()) {
-			double width = imageScrollPane.getViewportBounds().getWidth() - 10;
-			double height = imageScrollPane.getViewportBounds().getHeight() - 10;
-			imageView.setFitWidth(Math.max(10, width));
-			imageView.setFitHeight(Math.max(10, height));
-		}
-		else {
-			imageView.setFitWidth(0);
-			imageView.setFitHeight(0);
-		}
 	}
 
 	private static Image decode(String dataURI) {
@@ -1050,8 +1064,29 @@ public class KymographPane {
 		});
 		processing.add("Filter channel", filterChannelComboBox,
 			() -> !isKymograph() && settings.filter != Filter.NONE);
-		processing.add("Interpolation", doubleField(1, 20, 0.5,
-			() -> settings.interpolation, v -> settings.interpolation = v));
+		ComboBox<Interpolation> interpolation = enumField(
+			KymographScriptBuilder.SUPPORTS_BICUBIC ? Interpolation.values()
+				: new Interpolation[] { Interpolation.NONE, Interpolation.LINEAR },
+			() -> settings.interpolation <= 1 ? Interpolation.NONE
+				: settings.bicubicInterpolation ? Interpolation.BICUBIC
+					: Interpolation.LINEAR, v -> {
+						settings.interpolation = v == Interpolation.NONE ? 1
+							: interpolationFactor;
+						settings.bicubicInterpolation = v == Interpolation.BICUBIC;
+					});
+		interpolation.setTooltip(new Tooltip(
+			"How pixels are added in between when the image is enlarged. Bicubic is smoother than linear."));
+		Label factorLabel = new Label("factor");
+		Spinner<Double> factor = doubleField(1.5, 20, 0.5, () -> {
+			if (settings.interpolation > 1) interpolationFactor =
+				settings.interpolation;
+			return interpolationFactor;
+		}, v -> {
+			interpolationFactor = v;
+			if (settings.interpolation > 1) settings.interpolation = v;
+		});
+		showWhen(() -> settings.interpolation > 1, factorLabel, factor);
+		processing.add("Interpolation", row(interpolation, factorLabel, factor));
 
 		// Layout
 		Section layout = new Section("Layout", false);
@@ -1345,8 +1380,8 @@ public class KymographPane {
 	 * A slider for the display range of a channel, kept in sync with the min and
 	 * max fields. It spans the pixel values of the last figure, or the 16-bit
 	 * range before a figure was generated, and the ends are labeled. Values
-	 * outside that range can still be typed into the fields. The button sets
-	 * the full range.
+	 * outside that range can be typed into the fields and widen the slider. The
+	 * button sets the range of the pixel values.
 	 */
 	private Node displayRangeSlider(ChannelSettings channel, TextField minField,
 		TextField maxField, Button fullButton)
@@ -1364,10 +1399,27 @@ public class KymographPane {
 		slider.setMaxWidth(Double.MAX_VALUE);
 		HBox.setHgrow(slider, Priority.ALWAYS);
 
+		Tooltip ends = new Tooltip((known
+			? "Lowest and highest pixel value in the last figure"
+			: "16-bit range, until a figure is generated") +
+			". Type a value outside this range to widen the slider.");
+		Label lowLabel = new Label();
+		Label highLabel = new Label();
+		for (Label label : List.of(lowLabel, highLabel)) {
+			label.setStyle("-fx-opacity: 0.6;");
+			label.setMinWidth(Region.USE_PREF_SIZE);
+			label.setTooltip(ends);
+		}
+
 		boolean[] syncing = { false };
 		Runnable fieldsToSlider = () -> {
-			double from = Math.max(low, Math.min(high, channel.displayRangeMin));
-			double to = Math.max(from, Math.min(high, channel.displayRangeMax));
+			double from = channel.displayRangeMin;
+			double to = Math.max(from, channel.displayRangeMax);
+			double start = Math.min(low, from);
+			double end = Math.max(high, to);
+			// Widen first so the values are never clamped on the way.
+			slider.setMin(Math.min(start, slider.getMin()));
+			slider.setMax(Math.max(end, slider.getMax()));
 			// Order the updates so the low value never exceeds the high value.
 			if (from > slider.getHighValue()) {
 				slider.setHighValue(to);
@@ -1377,6 +1429,10 @@ public class KymographPane {
 				slider.setLowValue(from);
 				slider.setHighValue(to);
 			}
+			slider.setMin(start);
+			slider.setMax(end);
+			lowLabel.setText(KymographScriptBuilder.number(roundTo(start, step)));
+			highLabel.setText(KymographScriptBuilder.number(roundTo(end, step)));
 		};
 		fieldsToSlider.run();
 
@@ -1425,18 +1481,6 @@ public class KymographPane {
 			updateFigureQuickly();
 		});
 
-		Tooltip ends = new Tooltip(known
-			? "Lowest and highest pixel value in the last figure"
-			: "16-bit range, until a figure is generated");
-		Label lowLabel = new Label(KymographScriptBuilder.number(roundTo(low,
-			step)));
-		Label highLabel = new Label(KymographScriptBuilder.number(roundTo(high,
-			step)));
-		for (Label label : List.of(lowLabel, highLabel)) {
-			label.setStyle("-fx-opacity: 0.6;");
-			label.setMinWidth(Region.USE_PREF_SIZE);
-			label.setTooltip(ends);
-		}
 		HBox box = new HBox(6, lowLabel, slider, highLabel);
 		box.setAlignment(Pos.CENTER_LEFT);
 		return box;
@@ -1490,7 +1534,7 @@ public class KymographPane {
 					molecule.getUID().equals(UID))
 				{
 					Image image = decode(finalResult.getImage());
-					if (image != null) imageView.setImage(image);
+					if (image != null) figureView.setImage(image);
 				}
 				if (liveRenderPending) {
 					liveRenderPending = false;

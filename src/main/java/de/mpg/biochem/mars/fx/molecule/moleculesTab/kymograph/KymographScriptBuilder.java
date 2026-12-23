@@ -60,6 +60,20 @@ public class KymographScriptBuilder {
 		}
 	}
 
+	// Bicubic interpolation is only available in newer mars-kymograph versions.
+	static final boolean SUPPORTS_BICUBIC = hasBicubic();
+
+	private static boolean hasBicubic() {
+		try {
+			Class.forName(KymographArchiveType.KYMOGRAPH_PACKAGE + ".MontageBuilder")
+				.getMethod("bicubicInterpolation", double.class);
+			return true;
+		}
+		catch (ClassNotFoundException | NoSuchMethodException | LinkageError e) {
+			return false;
+		}
+	}
+
 	// ImageFormatter.addOutline is only available in newer mars-kymograph versions.
 	private static final boolean SUPPORTS_OUTLINES = hasOutlines();
 
@@ -318,8 +332,7 @@ public class KymographScriptBuilder {
 			default:
 				break;
 		}
-		if (settings.interpolation > 1) line(sb, ".interpolation(" + number(
-			settings.interpolation) + ")");
+		appendInterpolation(sb);
 		if (settings.verticalReflection) line(sb, ".setVerticalReflection(true)");
 		line(sb, ".threads(Runtime.getRuntime().availableProcessors())");
 		line(sb, ".build()");
@@ -373,8 +386,7 @@ public class KymographScriptBuilder {
 			default:
 				break;
 		}
-		if (settings.interpolation > 1) line(sb, ".interpolation(" + number(
-			settings.interpolation) + ")");
+		appendInterpolation(sb);
 		if (settings.verticalReflection) line(sb, ".setVerticalReflection(true)");
 		if (settings.horizontalReflection) line(sb,
 			".setHorizontalReflection(true)");
@@ -382,6 +394,12 @@ public class KymographScriptBuilder {
 		if (keepBuilders) sb.append("def image = montageBuilder.build()\n");
 		else line(sb, ".build()");
 		sb.append("\n");
+	}
+
+	private void appendInterpolation(StringBuilder sb) {
+		if (settings.interpolation > 1) line(sb, (settings.bicubicInterpolation &&
+			SUPPORTS_BICUBIC ? ".bicubicInterpolation(" : ".interpolation(") +
+			number(settings.interpolation) + ")");
 	}
 
 	private void appendFrameReduction(StringBuilder sb) {
