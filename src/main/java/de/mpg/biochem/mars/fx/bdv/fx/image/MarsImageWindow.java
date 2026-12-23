@@ -31,8 +31,8 @@ package de.mpg.biochem.mars.fx.bdv.fx.image;
 import org.controlsfx.control.MaskerPane;
 
 import de.mpg.biochem.mars.fx.util.IJStage;
+import de.mpg.biochem.mars.fx.util.MarsAnimation;
 import de.mpg.biochem.mars.fx.util.MarsThemeManager;
-import de.mpg.biochem.mars.fx.util.ProgressIndicators;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
@@ -51,6 +51,7 @@ public class MarsImageWindow {
 
 	private final Stage stage = new Stage();
 	private final StackPane root;
+	private final MarsAnimation mars;
 	private IJStage ijStage;
 
 	/**
@@ -58,19 +59,20 @@ public class MarsImageWindow {
 	 * @param title of the window.
 	 * @param locked while true nothing in the window can be clicked.
 	 * @param message shown while it is locked.
+	 * @param mars shown above the message. Disposed when the window is closed.
 	 * @param bounds the initial position and size, or null.
 	 * @param closeRequested called when the user closes the window, which stays
 	 *          open until {@link #close()} is called.
 	 */
 	public MarsImageWindow(final MarsImagePane image,
 		final ObservableValue<String> title, final ObservableValue<Boolean> locked,
-		final ObservableValue<String> message, final Rectangle2D bounds,
-		final Runnable closeRequested)
+		final ObservableValue<String> message, final MarsAnimation mars,
+		final Rectangle2D bounds, final Runnable closeRequested)
 	{
+		this.mars = mars;
 		final MaskerPane masker = new MaskerPane();
 		masker.setStyle("-fx-accent: #f5f5f5; -fx-text-fill: #f5f5f5;");
-		// Otherwise the dark theme draws a lighter box behind the spinner.
-		ProgressIndicators.makeTransparent(masker);
+		masker.setProgressNode(mars);
 		masker.visibleProperty().bind(locked);
 		masker.textProperty().bind(message);
 		root = new StackPane(image, masker);
@@ -110,6 +112,7 @@ public class MarsImageWindow {
 	/** Closes the window. The image can be moved elsewhere afterwards. */
 	public void close() {
 		root.getChildren().clear();
+		mars.dispose();
 		stage.titleProperty().unbind();
 		if (ijStage != null) {
 			final IJStage frame = ijStage;

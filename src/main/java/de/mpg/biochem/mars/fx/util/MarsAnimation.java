@@ -29,13 +29,13 @@
 
 package de.mpg.biochem.mars.fx.util;
 
-import java.time.Instant;
-
 import javafx.animation.Animation;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.animation.TranslateTransition;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
@@ -60,13 +60,46 @@ import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.util.Duration;
 
+/**
+ * A spinning Mars with a progress bar and the time left, shown while an archive
+ * is locked.
+ */
 public class MarsAnimation extends BorderPane {
 
 	private TranslateTransition animation;
 	private double progress = -1;
-	private Instant startTime;
-	private Timeline timeline;
-	private VBox vbox;
+	private final RemainingTime remainingTime = new RemainingTime();
+	private boolean timeShown = true;
+	private final Timeline timeline;
+	private final Text countdownLabel = new Text("");
+	private final ProgressBar progressBar = new ProgressBar();
+	private final BooleanProperty running = new SimpleBooleanProperty(false);
+
+	/**
+	 * Shows the same as another one, to have it in a second window.
+	 *
+	 * @param other the one that is started, stopped and told the progress.
+	 */
+	public MarsAnimation(final MarsAnimation other) {
+		this();
+		countdownLabel.textProperty().bind(other.countdownLabel.textProperty());
+		progressBar.progressProperty().bind(other.progressBar.progressProperty());
+		progressBar.visibleProperty().bind(other.progressBar.visibleProperty());
+		running.addListener((ob, o, isRunning) -> {
+			if (isRunning) animation.play();
+			else animation.stop();
+		});
+		running.bind(other.running);
+	}
+
+	/** Stops following the other one, when its window is closed. */
+	public void dispose() {
+		countdownLabel.textProperty().unbind();
+		progressBar.progressProperty().unbind();
+		progressBar.visibleProperty().unbind();
+		running.unbind();
+		animation.stop();
+	}
 
 	public MarsAnimation() {
 		Image image = new Image("de/mpg/biochem/mars/fx/images/mars.jpg");
@@ -126,35 +159,34 @@ public class MarsAnimation extends BorderPane {
 		c0.setFill(shadePaint);
 		stack.getChildren().add(c0);
 
-		setPrefSize(125, 100);
+		setPrefSize(150, 100);
 		setCenter(stack);
 
-		Text countdownLabel = new Text("");
 		countdownLabel.setFont(Font.font("Courier", 14));
 		countdownLabel.setFill(Color.valueOf("#f5f5f5"));
 
-		ProgressBar progress = new ProgressBar();
-		progress.setStyle("-fx-accent: #f5f5f5; " +
+		progressBar.setVisible(false);
+		progressBar.managedProperty().bind(progressBar.visibleProperty());
+		progressBar.setStyle("-fx-accent: #f5f5f5; " +
 			"-fx-control-inner-background: black; " +
 			"-fx-background-color: black; " + "-fx-border-width: 1;");
 
-		timeline = new Timeline(new KeyFrame(Duration.millis(1),
+		timeline = new Timeline(new KeyFrame(Duration.millis(200),
 			new EventHandler<ActionEvent>()
 			{
 
 				@Override
 				public void handle(ActionEvent event) {
-					countdownLabel.setText(getTimeEstimate());
-					updateProgress(progress);
+					update();
 				}
 			}));
 		timeline.setCycleCount(Timeline.INDEFINITE);
 		timeline.setAutoReverse(false);
 
-		vbox = new VBox();
+		VBox vbox = new VBox();
 		vbox.setSpacing(10);
 		vbox.setAlignment(Pos.CENTER);
-		vbox.getChildren().add(countdownLabel);
+		vbox.getChildren().addAll(countdownLabel, progressBar);
 
 		setBottom(vbox);
 		// Insets(double top, double right, double bottom, double left)
@@ -162,65 +194,41 @@ public class MarsAnimation extends BorderPane {
 		BorderPane.setAlignment(vbox, Pos.CENTER);
 	}
 
-	private String getHumanReadableTimeString(int seconds) {
-		int hours = (int) Math.floor((seconds / 60) / 60);
-		seconds = seconds - hours * 60 * 60;
-		int minutes = (int) Math.floor(seconds / 60);
-		seconds = seconds - minutes * 60;
-		if (hours > 0) {
-			return (((hours / 10) == 0) ? "0" : "") + hours + ":" + (((minutes /
-				10) == 0) ? "0" : "") + minutes + ":" + (((seconds / 10) == 0) ? "0"
-					: "") + seconds;
-		}
-		else if (minutes > 0) {
-			return (((minutes / 10) == 0) ? "0" : "") + minutes + ":" + (((seconds /
-				10) == 0) ? "0" : "") + seconds;
-		}
-		else if (seconds > 0) {
-			return (((seconds / 10) == 0) ? "0" : "") + seconds;
-		}
-		else return "";
-	}
-
-	private void updateProgress(ProgressBar progressBar) {
-		if (progress >= 0) {
-			if (!vbox.getChildren().contains(progressBar)) vbox.getChildren().add(
-				progressBar);
-			progressBar.setProgress(progress);
-		}
-		else if (vbox.getChildren().contains(progressBar)) vbox.getChildren()
-			.remove(progressBar);
-	}
-
-	String getTimeEstimate() {
-		if (startTime == null || progress <= 0 || progress >= 1) {
-			return "";
-		}
-		else {
-			Instant now = Instant.now();
-			java.time.Duration elapsedTime = java.time.Duration.between(startTime,
-				now);
-			double elapsedTimeS = elapsedTime.getSeconds();
-			double totalTimeS = elapsedTimeS / progress;
-			double remainingTimeS = totalTimeS - elapsedTimeS;
-			return getHumanReadableTimeString((int) remainingTimeS);
-		}
+	private void update() {
+		countdownLabel.setText(timeShown ? RemainingTime.format(remainingTime.get(
+			now())) : "");
+		progressBar.setVisible(progress >= 0);
+		if (progress >= 0) progressBar.setProgress(progress);
 	}
 
 	public void setProgress(double progress) {
 		this.progress = progress;
+		remainingTime.setProgress(now(), progress);
+	}
+
+	private static double now() {
+		return System.nanoTime() / 1e9;
+	}
+
+	/** Whether the time left is shown, until it is started again. */
+	public void setTimeShown(final boolean timeShown) {
+		this.timeShown = timeShown;
 	}
 
 	public void play() {
-		startTime = Instant.now();
+		remainingTime.reset();
 		animation.play();
 		progress = -1;
+		timeShown = true;
+		// Nothing of the task before.
+		update();
 		timeline.play();
+		running.set(true);
 	}
 
 	public void stop() {
 		animation.stop();
 		timeline.stop();
-		startTime = null;
+		running.set(false);
 	}
 }
