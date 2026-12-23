@@ -685,3 +685,8 @@
     -fx-padding: 6 8 6 8;
     -fx-font-weight: bold;
 }
+
+/* Log shown over a locked archive. The archive shows through. */
+.log-text-area {
+    -fx-background-color: rgba(255, 255, 255, 0.6);
+}
