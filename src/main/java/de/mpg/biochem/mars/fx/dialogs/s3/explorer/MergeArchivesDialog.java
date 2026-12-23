@@ -72,8 +72,8 @@ import javafx.stage.Window;
 
 /**
  * Dialog, opened from the Dataset Explorer's merge button, that merges the
- * Molecule Archives (.yama / .yama.store) shown by the explorer's current
- * filter into a new archive. Archives are listed with their type (read in the
+ * Molecule Archives (.yama / .yama.store) selected in the explorer
+ * into a new archive. Archives are listed with their type (read in the
  * background) and can be unchecked; below the list is the same destination
  * section as the new-archive wizard. The merge itself is done by
  * {@link ArchiveMerger}.
@@ -137,8 +137,8 @@ public class MergeArchivesDialog extends Dialog<Void> {
 
     /**
      * @param owner the explorer window
-     * @param archives archives from the explorer's current filter, in card order
-     * @param skippedContainers number of N5/Zarr containers in the filter (not offered)
+     * @param archives archives selected in the explorer, in card order
+     * @param skippedContainers number of N5/Zarr containers also selected (not offered)
      * @param localSource true if the explorer is showing a local folder
      * @param endpoint S3 server (cloud source); ignored for local
      * @param bucketOrRoot current bucket (cloud) or indexed root folder (local)
@@ -157,7 +157,7 @@ public class MergeArchivesDialog extends Dialog<Void> {
 
         // --- Archive list ---
         list.setCellFactory(lv -> new ArchiveCell());
-        list.setPlaceholder(new Label("No archives match the explorer's current filter."));
+        list.setPlaceholder(new Label("No archives are selected in the Dataset Explorer."));
         list.setMinHeight(120);
         VBox.setVgrow(list, Priority.ALWAYS);
         for (Row r : rows) r.include.addListener((o, was, now) -> selectionChanged());
@@ -194,8 +194,8 @@ public class MergeArchivesDialog extends Dialog<Void> {
         Label title = new Label("Merge Archives");
         title.getStyleClass().add("wizard-page-title");
         Label subtitle = new Label("Merge the checked archives into one new archive. The "
-                + "list follows the Dataset Explorer's current search and filters; all "
-                + "archives must be the same type.");
+                + "list holds the archives selected in the Dataset Explorer; all archives "
+                + "must be the same type.");
         subtitle.getStyleClass().add("wizard-page-subtitle");
         subtitle.setWrapText(true);
         subtitle.setMinHeight(Region.USE_PREF_SIZE);
@@ -295,7 +295,7 @@ public class MergeArchivesDialog extends Dialog<Void> {
         List<Row> selected = selectedRows();
         String count = selected.size() + " of " + rows.size() + " archive(s) selected";
         Object skipped = countLabel.getUserData();
-        if (skipped != null) count += " · " + skipped + " N5/Zarr container(s) in the filter skipped";
+        if (skipped != null) count += " · " + skipped + " selected N5/Zarr container(s) skipped";
         countLabel.setText(count);
 
         Map<String, Integer> counts = typeCounts();

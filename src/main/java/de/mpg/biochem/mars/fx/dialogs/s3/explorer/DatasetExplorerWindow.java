@@ -58,6 +58,12 @@ import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.control.ToggleGroup;
 
 import org.kordamp.ikonli.fontawesome.FontAwesome;
@@ -111,6 +117,9 @@ import java.util.concurrent.Executors;
  * {@code // INTEGRATION:} below.
  */
 public class DatasetExplorerWindow {
+
+    private static final KeyCombination SELECT_ALL =
+            new KeyCodeCombination(KeyCode.A, KeyCombination.SHORTCUT_DOWN);
 
     // Single-instance guard, same pattern as CloudArchiveOpenWindow.
     private static DatasetExplorerWindow openInstance;
@@ -168,7 +177,9 @@ public class DatasetExplorerWindow {
     // Model
     private final ObservableList<DatasetEntry> allEntries = FXCollections.observableArrayList();
     private final FilteredList<DatasetEntry> filtered = new FilteredList<>(allEntries, e -> true);
-    private DatasetEntry selected;
+    private final CardSelection<DatasetEntry> selection = new CardSelection<>();
+    private DatasetEntry selected;      // loaded in the right pane; null if none or several are selected
+    private boolean editingTags;        // a tag edit in the right pane is refreshing the filter
     private DatasetIndexStore store;
 
     // Left pane controls
@@ -184,6 +195,8 @@ public class DatasetExplorerWindow {
     private ToggleButton recentToggle;              // top row: filter to opened-only
     private ComboBox<SortOption> sortChoice;        // second row: card ordering
     private VBox cardsBox;               // holds DatasetCard nodes
+    private Button newArchiveBtn;
+    private Button mergeBtn;
     private ProgressIndicator busy;
     private Label statusLabel;
     private Button cancelIndexBtn;      // shown only while indexing
@@ -281,6 +294,7 @@ public class DatasetExplorerWindow {
 
         Scene scene = new Scene(root);
         applyTheme(scene); // MarsThemeManager applies the master light/dark sheet
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, this::selectAllPressed);
 
         stage.setScene(scene);
 
@@ -684,18 +698,20 @@ public class DatasetExplorerWindow {
         toggleRightBtn = iconButton(FontAwesome.CHEVRON_RIGHT, "Show/hide details pane");
         toggleRightBtn.setOnAction(e -> toggleRightPane());
 
-        // Plus: build a new archive from the N5/Zarr datasets the filter shows.
-        Button newArchiveBtn = iconButton(FontAwesome.PLUS,
-                "New Molecule Archive from the filtered N5/Zarr datasets");
+        // Plus: build a new archive from the selected N5/Zarr datasets.
+        String newArchiveTip = "New Molecule Archive from the selected N5/Zarr datasets";
+        newArchiveBtn = iconButton(FontAwesome.PLUS, newArchiveTip);
         newArchiveBtn.setOnAction(e -> openNewArchiveWizard());
 
-        // Merge: combine the filtered archives into a new archive.
-        Button mergeBtn = new Button();
+        // Merge: combine the selected archives into a new archive.
+        String mergeTip = "Merge the selected archives into a new archive"
+                + " (select at least two)";
+        mergeBtn = new Button();
         // Same glyph as Merge Virtual Stores in the ActionBar (mdi2c-call-merge).
         mergeBtn.setGraphic(ActionUtils.icon(Material.CALL_MERGE, "1.1em"));
-        mergeBtn.setTooltip(new javafx.scene.control.Tooltip(
-                "Merge the filtered archives into a new archive"));
+        mergeBtn.setTooltip(new javafx.scene.control.Tooltip(mergeTip));
         mergeBtn.setOnAction(e -> openMergeDialog());
+        updateSelectionButtons();
 
         searchField = new TextField();
         searchField.setPromptText("Search name, tags…  (comma = AND, ! = exclude)");
@@ -752,7 +768,8 @@ public class DatasetExplorerWindow {
         styleFilterToggle(sortToggle);
         sortToggle.selectedProperty().addListener((o, a, b) -> styleFilterToggle(sortToggle));
 
-        HBox row1 = new HBox(6, toggleLeftBtn, newArchiveBtn, mergeBtn, searchStack, archiveToggle, n5Toggle,
+        HBox row1 = new HBox(6, toggleLeftBtn, tipWhenDisabled(newArchiveBtn, newArchiveTip),
+                tipWhenDisabled(mergeBtn, mergeTip), searchStack, archiveToggle, n5Toggle,
                 recentToggle, sortToggle, toggleRightBtn);
         row1.setAlignment(Pos.CENTER_LEFT);
 
@@ -783,9 +800,18 @@ public class DatasetExplorerWindow {
         cardsBox.setPadding(new Insets(8));
         ScrollPane scroll = new ScrollPane(cardsBox);
         scroll.setFitToWidth(true);
+        // Clicking in the list takes the focus from the search field and the
+        // editors, so Select All goes to the cards.
+        scroll.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> scroll.requestFocus());
 
-        // Keep the visible cards in sync with the filtered list.
-        filtered.addListener((javafx.collections.ListChangeListener<DatasetEntry>) c -> rebuildCards());
+        // Keep the visible cards in sync with the filtered list. Records the filter
+        // hides leave the selection, except one whose tags are just being edited:
+        // it stays loaded in the right pane.
+        filtered.addListener((javafx.collections.ListChangeListener<DatasetEntry>) c -> {
+            if (!editingTags) selection.retain(filtered);
+            rebuildCards();
+            selectionChanged();
+        });
 
         BorderPane pane = new BorderPane();
         pane.setTop(topBar);
@@ -799,6 +825,15 @@ public class DatasetExplorerWindow {
         b.setGraphic(ActionUtils.icon(glyph, "1.1em"));
         b.setTooltip(new javafx.scene.control.Tooltip(tooltip));
         return b;
+    }
+
+    /** Wraps a button so its tooltip also shows while the button is disabled. */
+    private static StackPane tipWhenDisabled(Button b, String tooltip) {
+        StackPane p = new StackPane(b);
+        p.setMinWidth(Region.USE_PREF_SIZE);
+        javafx.scene.control.Tooltip tip = new javafx.scene.control.Tooltip(tooltip);
+        javafx.scene.control.Tooltip.install(p, tip);
+        return p;
     }
 
     private Label notesHeader;
@@ -919,7 +954,8 @@ public class DatasetExplorerWindow {
     }
 
     private void showNoSelection() {
-        detailsContent.getChildren().setAll(new Label("No dataset selected."));
+        detailsContent.getChildren().setAll(new Label(selection.size() > 1
+                ? selection.size() + " datasets selected." : "No dataset selected."));
     }
 
     private static final String SELECTABLE_STYLE =
@@ -978,7 +1014,9 @@ public class DatasetExplorerWindow {
             }
             refreshCardTags(e);
             persistUserData();
-            applyFilter();
+            editingTags = true;
+            try { applyFilter(); }
+            finally { editingTags = false; }
         });
 
         detailsContent.getChildren().addAll(
@@ -1494,10 +1532,17 @@ public class DatasetExplorerWindow {
             // building a large card grid doesn't serialize icon rasterization on
             // the FX thread at all (see iconForAsync / DatasetIdenticon.generateAwt).
             DatasetCard card = new DatasetCard(e, null, iconSize, darkMode);
-            card.setSelected(e == selected);
+            card.setSelected(selection.contains(e));
             card.setOnMouseClicked(ev -> {
-                if (ev.getClickCount() == 2) openDataset(e);
-                else selectEntry(e, card);
+                if (ev.getButton() != MouseButton.PRIMARY) return;
+                boolean range = ev.isShiftDown();
+                boolean toggle = ev.isShortcutDown() || ev.isAltDown();
+                if (ev.getClickCount() == 2 && !range && !toggle) {
+                    openDataset(e);
+                    return;
+                }
+                selection.click(e, shownEntries(), range, toggle);
+                selectionChanged();
             });
             cardsBox.getChildren().add(card);
             iconForAsync(e, iconSize, card::setIcon);
@@ -1681,13 +1726,13 @@ public class DatasetExplorerWindow {
     }
 
     /**
-     * Open the new-archive wizard over the N5/Zarr containers the current filter
-     * shows, in card order. Archives in the filter are counted but not offered.
+     * Open the new-archive wizard over the selected N5/Zarr containers, in card
+     * order. Selected archives are counted but not offered.
      */
     private void openNewArchiveWizard() {
         List<NewArchiveWizard.Container> containers = new ArrayList<>();
         int skippedArchives = 0;
-        for (DatasetEntry e : sortedFiltered()) {
+        for (DatasetEntry e : selection.in(shownEntries())) {
             if (e.isN5()) containers.add(new NewArchiveWizard.Container(e.getName(),
                     e.getPath(), datasetUrl(e), e.getSizeBytes()));
             else skippedArchives++;
@@ -1700,13 +1745,13 @@ public class DatasetExplorerWindow {
     }
 
     /**
-     * Open the merge dialog over the archives the current filter shows, in card
-     * order. N5/Zarr containers in the filter are counted but not offered.
+     * Open the merge dialog over the selected archives, in card order. Selected
+     * N5/Zarr containers are counted but not offered.
      */
     private void openMergeDialog() {
         List<MergeArchivesDialog.Archive> archives = new ArrayList<>();
         int skippedContainers = 0;
-        for (DatasetEntry e : sortedFiltered()) {
+        for (DatasetEntry e : selection.in(shownEntries())) {
             if (e.isArchive()) archives.add(new MergeArchivesDialog.Archive(e.getName(),
                     e.getPath(), datasetUrl(e), e.getSizeBytes()));
             else skippedContainers++;
@@ -1787,13 +1832,69 @@ public class DatasetExplorerWindow {
         }
     }
 
-    private void selectEntry(DatasetEntry e, DatasetCard card) {
-        selected = e;
+    /** The entries of the cards, in card order. */
+    private List<DatasetEntry> shownEntries() {
+        List<DatasetEntry> shown = new ArrayList<>();
         for (javafx.scene.Node n : cardsBox.getChildren()) {
-            if (n instanceof DatasetCard) ((DatasetCard) n).setSelected(n == card);
+            if (n instanceof DatasetCard) shown.add(((DatasetCard) n).getEntry());
         }
-        showDetailsFor(e);
-        loadCommentsFor(e);
+        return shown;
+    }
+
+    /**
+     * Bring the cards, the buttons and the right pane in line with the selection.
+     * The right pane loads a record only while it is the only one selected.
+     */
+    private void selectionChanged() {
+        for (javafx.scene.Node n : cardsBox.getChildren()) {
+            if (!(n instanceof DatasetCard)) continue;
+            DatasetCard card = (DatasetCard) n;
+            boolean sel = selection.contains(card.getEntry());
+            if (card.isSelectedCard() != sel) card.setSelected(sel);
+        }
+        updateSelectionButtons();
+
+        if (detailsContent == null) return; // right pane not built yet
+        DatasetEntry single = selection.single();
+        if (single == null) showNoSelection();
+        else if (single != selected) showDetailsFor(single);
+        if (single != selected) loadCommentsFor(single);
+        selected = single;
+    }
+
+    private void updateSelectionButtons() {
+        int archives = 0;
+        int containers = 0;
+        for (DatasetEntry e : filtered) {
+            if (!selection.contains(e)) continue;
+            if (e.isN5()) containers++;
+            else if (e.isArchive()) archives++;
+        }
+        newArchiveBtn.setDisable(containers == 0);
+        mergeBtn.setDisable(archives < 2);
+    }
+
+    /**
+     * Command-A (Ctrl-A) selects all cards the filter shows. Text fields and
+     * editors keep it for their own text, but in the search field it goes on to
+     * the cards when there is no text left to select.
+     */
+    private void selectAllPressed(KeyEvent ev) {
+        if (!SELECT_ALL.match(ev)) return;
+        javafx.scene.Node focus = stage.getScene().getFocusOwner();
+        boolean searchDone = focus == searchField
+                && searchField.getSelectedText().equals(searchField.getText());
+        if (!searchDone && (focus instanceof javafx.scene.control.TextInputControl
+                || focus instanceof org.fxmisc.richtext.GenericStyledArea
+                || focus instanceof javafx.scene.web.WebView)) return;
+        ev.consume();
+        // Typing filters with a short delay: don't select what is about to go.
+        if (searchDebounce.getStatus() == javafx.animation.Animation.Status.RUNNING) {
+            searchDebounce.stop();
+            applyFilter();
+        }
+        selection.selectAll(shownEntries());
+        selectionChanged();
     }
 
     private void loadCommentsFor(DatasetEntry e) {

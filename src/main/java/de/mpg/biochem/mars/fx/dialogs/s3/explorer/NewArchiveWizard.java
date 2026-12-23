@@ -101,8 +101,8 @@ import javafx.util.StringConverter;
 
 /**
  * Step-by-step wizard, opened from the Dataset Explorer's plus button, that
- * builds a new Molecule Archive from the N5/Zarr containers currently shown by
- * the explorer's filter. Every dataset inside a container (typically one per
+ * builds a new Molecule Archive from the N5/Zarr containers selected in
+ * the explorer. Every dataset inside a container (typically one per
  * stage position, Pos0…PosN, each a multi-channel time series) becomes one
  * {@link MarsOMEMetadata} record, carrying the {@link MarsBdvSource}s defined
  * for it — usually one per channel. The times, channels and other acquisition
@@ -382,9 +382,9 @@ public class NewArchiveWizard extends Dialog<Void> {
 
     /**
      * @param owner the explorer window
-     * @param containers N5/Zarr containers from the explorer's current filter,
+     * @param containers N5/Zarr containers selected in the explorer,
      *          in card order
-     * @param skippedArchives number of archives in the filter (not offered)
+     * @param skippedArchives number of archives also selected (not offered)
      * @param localSource true if the explorer is showing a local folder
      * @param endpoint S3 server (cloud source); ignored for local
      * @param bucketOrRoot current bucket (cloud) or indexed root folder (local)
@@ -595,7 +595,7 @@ public class NewArchiveWizard extends Dialog<Void> {
             tree.setManaged(false);
         }
         Label empty = new Label(
-                "No N5/Zarr containers match the explorer's current filter.");
+                "No N5/Zarr containers are selected in the Dataset Explorer.");
         empty.setVisible(containers.isEmpty());
         empty.setManaged(containers.isEmpty());
 
@@ -618,8 +618,8 @@ public class NewArchiveWizard extends Dialog<Void> {
         return page("Datasets",
                 "Every dataset inside a container (e.g. each stage position Pos0, "
                         + "Pos1, …) becomes one metadata record. Checking a container "
-                        + "selects all of its datasets. The containers follow the "
-                        + "Dataset Explorer's current search and filters.",
+                        + "selects all of its datasets. The containers are those "
+                        + "selected in the Dataset Explorer.",
                 tree, empty, footer);
     }
 
@@ -672,7 +672,7 @@ public class NewArchiveWizard extends Dialog<Void> {
                 + " container(s)";
         if (pendingListings > 0) text = "Reading " + pendingListings + " container(s) … · " + text;
         if (skippedArchives > 0)
-            text += " · " + skippedArchives + " archive(s) in the filter skipped";
+            text += " · " + skippedArchives + " selected archive(s) skipped";
         datasetCountLabel.setText(text);
     }
 

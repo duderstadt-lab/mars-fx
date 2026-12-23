@@ -226,7 +226,7 @@ public class DatasetScriptPane extends BorderPane {
             String url = archiveUrlSupplier.get();
             if (url == null || url.isEmpty()) {
                 appendLog("\n" + LocalDateTime.now().format(TS)
-                        + " — No archive selected. Select a dataset card first.\n");
+                        + " — No single archive selected. Select one archive card, or check All.\n");
                 return;
             }
             urls.add(url);
