@@ -29,33 +29,18 @@
 
 package de.mpg.biochem.mars.fx.util;
 
-import javafx.animation.Animation;
-import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
-import javafx.animation.TranslateTransition;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Group;
 import javafx.scene.control.ProgressBar;
-import javafx.scene.effect.BlurType;
-import javafx.scene.effect.DropShadow;
-import javafx.scene.effect.InnerShadow;
-import javafx.scene.image.Image;
-import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.Pane;
-import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
-import javafx.scene.paint.CycleMethod;
-import javafx.scene.paint.RadialGradient;
-import javafx.scene.paint.Stop;
-import javafx.scene.shape.Circle;
 import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.util.Duration;
@@ -66,7 +51,6 @@ import javafx.util.Duration;
  */
 public class MarsAnimation extends BorderPane {
 
-	private TranslateTransition animation;
 	private double progress = -1;
 	private final RemainingTime remainingTime = new RemainingTime();
 	private final Timeline timeline;
@@ -84,10 +68,6 @@ public class MarsAnimation extends BorderPane {
 		countdownLabel.textProperty().bind(other.countdownLabel.textProperty());
 		progressBar.progressProperty().bind(other.progressBar.progressProperty());
 		progressBar.visibleProperty().bind(other.progressBar.visibleProperty());
-		running.addListener((ob, o, isRunning) -> {
-			if (isRunning) animation.play();
-			else animation.stop();
-		});
 		running.bind(other.running);
 	}
 
@@ -97,69 +77,15 @@ public class MarsAnimation extends BorderPane {
 		progressBar.progressProperty().unbind();
 		progressBar.visibleProperty().unbind();
 		running.unbind();
-		animation.stop();
+		running.set(false);
 	}
 
 	public MarsAnimation() {
-		Image image = new Image("de/mpg/biochem/mars/fx/images/mars.jpg");
-
-		ImageView imageView1 = new ImageView(image);
-		ImageView imageView2 = new ImageView(image);
-
-		imageView1.setFitHeight(100);
-		imageView1.setFitWidth(200);
-		imageView2.setFitHeight(100);
-		imageView2.setFitWidth(200);
-		imageView2.setX(200);
-
-		Group imageGroup = new Group(imageView1, imageView2);
-
-		animation = new TranslateTransition(Duration.seconds(2.5), imageGroup);
-		animation.setCycleCount(Animation.INDEFINITE);
-		animation.setInterpolator(Interpolator.LINEAR);
-
-		// Needs to be shifted by one whole image
-		// Then it looks continuous...
-		animation.setFromX(-200);
-		animation.setToX(0);
-
-		// InnerShadow(BlurType blurType, Color color, double radius, double choke,
-		// double offsetX, double offsetY)
-		InnerShadow atmosphere = new InnerShadow(BlurType.THREE_PASS_BOX, Color
-			.valueOf("rgba(255,255,255,.2)"), 10, -1, 5, 0);
-		InnerShadow innerShadow = new InnerShadow(BlurType.GAUSSIAN, Color.valueOf(
-			"black"), 25, 0, -35, 10);
-		innerShadow.setInput(atmosphere);
-
-		// DropShadow(BlurType blurType, Color color, double radius, double spread,
-		// double offsetX, double offsetY)
-		DropShadow dropShadow = new DropShadow(BlurType.THREE_PASS_BOX, Color
-			.valueOf("#c07158"), 1, -1, -1, 0);
-		dropShadow.setInput(innerShadow);
-
-		Pane pane = new Pane();
-		pane.getChildren().add(imageGroup);
-		pane.setClip(new Circle(50, 50, 50));
-		pane.setMaxSize(100, 100);
-
-		StackPane stack = new StackPane();
-		stack.getChildren().add(pane);
-		stack.setRotate(25.2);
-		stack.setPrefSize(100, 100);
-		stack.setEffect(dropShadow);
-
-		// RadialGradient( focusAngle, focusDistance, centerX, centerY, radius,
-		// proportional,CycleMethod cycleMethod, Stop... stops)
-		RadialGradient shadePaint = new RadialGradient(0, 0, 0.3, 0.65, 0.25, true,
-			CycleMethod.NO_CYCLE, new Stop(1, Color.valueOf("rgba(100,100,100,0.3)")),
-			new Stop(0, Color.valueOf("rgba(100,100,100,0.1)")));
-
-		Circle c0 = new Circle(50, 50, 50);
-		c0.setFill(shadePaint);
-		stack.getChildren().add(c0);
+		final MarsGlobe globe = new MarsGlobe(100);
+		globe.spinWhile(running);
 
 		setPrefSize(150, 100);
-		setCenter(stack);
+		setCenter(globe);
 
 		countdownLabel.setFont(Font.font("Courier", 14));
 		countdownLabel.setFill(Color.valueOf("#f5f5f5"));
@@ -210,7 +136,6 @@ public class MarsAnimation extends BorderPane {
 
 	public void play() {
 		remainingTime.reset();
-		animation.play();
 		progress = -1;
 		// Nothing of the task before.
 		update();
@@ -219,7 +144,6 @@ public class MarsAnimation extends BorderPane {
 	}
 
 	public void stop() {
-		animation.stop();
 		timeline.stop();
 		running.set(false);
 	}

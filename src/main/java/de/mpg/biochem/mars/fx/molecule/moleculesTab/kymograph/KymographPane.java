@@ -65,7 +65,7 @@ import de.mpg.biochem.mars.fx.molecule.moleculesTab.kymograph.KymographSettings.
 import de.mpg.biochem.mars.fx.molecule.moleculesTab.kymograph.KymographSettings.Filter;
 import de.mpg.biochem.mars.fx.molecule.moleculesTab.kymograph.KymographSettings.FrameReduction;
 import de.mpg.biochem.mars.fx.molecule.moleculesTab.kymograph.KymographSettings.Mode;
-import de.mpg.biochem.mars.fx.util.ProgressIndicators;
+import de.mpg.biochem.mars.fx.util.MarsGlobe;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.molecule.MoleculeArchive;
@@ -85,7 +85,6 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
-import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
@@ -307,19 +306,17 @@ public class KymographPane {
 		errorArea.setWrapText(true);
 		errorArea.setStyle("-fx-text-fill: #c62828; -fx-font-family: monospace;");
 
-		ProgressIndicator progressIndicator = new ProgressIndicator();
-		progressIndicator.setMaxSize(60, 60);
-		// Otherwise the theme draws a box behind the spinner.
-		ProgressIndicators.makeTransparent(progressIndicator);
+		MarsGlobe globe = new MarsGlobe(60);
 		busyLabel = new Label();
 		busyLabel.setWrapText(true);
 		Button cancelButton = new Button("Cancel");
 		cancelButton.setOnAction(e -> cancel());
-		busyBox = new VBox(12, progressIndicator, busyLabel, cancelButton);
+		busyBox = new VBox(12, globe, busyLabel, cancelButton);
 		busyBox.setAlignment(Pos.CENTER);
 		busyBox.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 		busyBox.setStyle("-fx-background-color: rgba(127, 127, 127, 0.25);");
 		busyBox.setVisible(false);
+		globe.spinWhile(busyBox.visibleProperty());
 
 		figurePane = new StackPane(figureView, placeholderLabel, errorArea,
 			busyBox);
