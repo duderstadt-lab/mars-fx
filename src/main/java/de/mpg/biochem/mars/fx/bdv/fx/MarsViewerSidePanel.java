@@ -84,11 +84,11 @@ import javafx.util.StringConverter;
 /**
  * Settings for a {@link MarsViewerFX}, in collapsible sections:
  * <ul>
- * <li>Sources: visibility and color of each source, and the LUT and display
- * range of the selected source with its slider bounds.</li>
+ * <li>Sources: visibility and color of each source, the LUT and display range
+ * of the selected source with its slider bounds, and auto contrast for it or
+ * for all of them.</li>
+ * <li>Display: interpolation, timepoint, full view and render options.</li>
  * <li>Processing: a filter for each source or for all of them.</li>
- * <li>Display: interpolation, timepoint, full view, auto contrast and render
- * options.</li>
  * </ul>
  * The controls follow changes made elsewhere, for example with the viewer's
  * keyboard shortcuts.
@@ -142,8 +142,9 @@ public class MarsViewerSidePanel extends BorderPane {
 		sourcesBox.setPadding(new Insets(4, 6, 6, 6));
 		addSection("Sources", sourcesBox);
 		processingBox.setPadding(new Insets(4, 6, 6, 6));
-		addSection("Processing", processingBox);
 		addSection("Display", buildDisplaySection());
+		// Closed, it is rarely needed.
+		addSection("Processing", processingBox, false);
 
 		final ScrollPane scrollPane = new ScrollPane(sectionsBox);
 		ScrollPanes.disableCache(scrollPane);
@@ -175,9 +176,15 @@ public class MarsViewerSidePanel extends BorderPane {
 
 	/** Adds an expandable section below the existing ones. */
 	public void addSection(final String title, final Node content) {
+		addSection(title, content, true);
+	}
+
+	private void addSection(final String title, final Node content,
+		final boolean expanded)
+	{
 		final TitledPane pane = new TitledPane(title, content);
 		pane.setAnimated(false);
-		pane.setExpanded(true);
+		pane.setExpanded(expanded);
 		sections.add(pane);
 		sectionsBox.getChildren().add(pane);
 	}
@@ -395,6 +402,11 @@ public class MarsViewerSidePanel extends BorderPane {
 			"Set the range from the histogram of this source (0.1% saturated at each end)"));
 		auto.setOnAction(e -> autoContrastSelected());
 
+		final Button autoAll = new Button("Auto all");
+		autoAll.setTooltip(new Tooltip(
+			"Set the contrast range of every source from its own histogram at the current timepoint (0.1% saturated at each end)"));
+		autoAll.setOnAction(e -> viewer.autoContrastAll());
+
 		final Button full = new Button("Full");
 		full.setTooltip(new Tooltip("Set the range to the slider bounds"));
 		full.setOnAction(e -> {
@@ -429,7 +441,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		grid.add(new Label("to"), 2, 1);
 		grid.add(highBoundField, 3, 1);
 
-		final HBox buttons = new HBox(6, auto, full);
+		final HBox buttons = new HBox(6, auto, autoAll, full);
 		buttons.setAlignment(Pos.CENTER_RIGHT);
 
 		return new VBox(6, sourceTitle, lutBox, rangeSlider, grid, buttons);
@@ -687,11 +699,6 @@ public class MarsViewerSidePanel extends BorderPane {
 		fullView.setTooltip(new Tooltip("Show the whole image"));
 		fullView.setOnAction(e -> viewer.setFullView());
 
-		final Button autoAll = new Button("Auto all");
-		autoAll.setTooltip(new Tooltip(
-			"Set the contrast range of every source from its own histogram at the current timepoint (0.1% saturated at each end)"));
-		autoAll.setOnAction(e -> viewer.autoContrastAll());
-
 		physicalPixels = new CheckBox("Render at screen resolution");
 		physicalPixels.setTooltip(new Tooltip(
 			"On HiDPI screens, render every physical pixel. Sharper, but about four times slower."));
@@ -715,7 +722,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		grid.add(interpolationBox, 1, 0);
 		grid.add(new Label("Timepoint"), 0, 1);
 		grid.add(timeSpinner, 1, 1);
-		grid.add(new HBox(6, fullView, autoAll), 0, 2, 2, 1);
+		grid.add(fullView, 0, 2, 2, 1);
 		grid.add(physicalPixels, 0, 3, 2, 1);
 		grid.add(renderStats, 0, 4, 2, 1);
 		return grid;
