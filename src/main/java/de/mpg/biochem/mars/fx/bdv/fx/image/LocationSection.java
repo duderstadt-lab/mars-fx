@@ -28,51 +28,37 @@
  */
 package de.mpg.biochem.mars.fx.bdv.fx.image;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.controlsfx.control.SearchableComboBox;
 
-import de.mpg.biochem.mars.fx.util.FijiLuts;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.table.MarsTable;
 import javafx.geometry.Bounds;
-import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
-import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Text;
 
 /**
  * Where molecules are: a circle and a label on each, its track, the colors of
  * the molecules and how far to zoom in on a molecule when it is selected.
- * Molecules drawn by another section, like DNAs, objects and arches, only get
+ * Molecules drawn by another section, like objects and arches, only get
  * a label, in the color of what that section draws. The position of those
  * comes from that section, of the others from the X and Y columns.
  */
-class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
-
-	static final String SINGLE_COLOR = "Single color";
-	// Distinct colors, the first made for dark backgrounds. Installed with Fiji,
-	// shown with spaces in the menu.
-	private static final String[] DEFAULT_LUTS = { "glasbey on dark",
-		"glasbey_on_dark", "glasbey" };
+class LocationSection extends
+	AbstractLocationSection<LocationSection.Location>
+{
 
 	static final class Location {
 
@@ -97,17 +83,14 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 	private final ComboBox<String> tColumn = new SearchableComboBox<>();
 	private final ComboBox<String> xColumn = new SearchableComboBox<>();
 	private final ComboBox<String> yColumn = new SearchableComboBox<>();
-	private final CheckBox show, track, all;
-	private final ComboBox<String> colors = new SearchableComboBox<>();
-	private final TextField radius, magnification;
-	private final ColorPicker color;
+	private final CheckBox show, track;
+	private final TextField radius;
 	private boolean updatingColumns = false;
-	// The bright colors of the LUT chosen, or null.
-	private String lutName;
-	private Color[] lut;
 
 	LocationSection(final MarsImagePane pane) {
-		super(pane, "Location");
+		super(pane,
+			"Show all molecules of this record, also with their objects, arches and other shapes. They are always shown while none is selected.",
+			"One color, or a color for each molecule from a lookup table. glasbey gives the most distinct colors. Objects and arches get the same color.");
 
 		updateColumns();
 		choice("t", tColumn, () -> {
@@ -119,76 +102,39 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		choice("x", xColumn, columnChosen);
 		choice("y", yColumn, columnChosen);
 
-		// Before Show and Color replaced them.
-		oldSetting("circle", value -> setShown(Boolean.parseBoolean(value)));
-		oldSetting("label", value -> {
-			if (Boolean.parseBoolean(value)) setShown(true);
-		});
-		oldSetting("rainbow", value -> colors.setValue(Boolean.parseBoolean(value)
-			? "Spectrum" : SINGLE_COLOR));
-
 		show = checkBox("show", "Show", true, this::refresh);
 		show.setTooltip(new Tooltip(
-			"Circle and label each molecule where it is in the timepoint shown. DNAs, objects and arches only get a label."));
+			"Circle and label each molecule where it is in the timepoint shown. Objects and arches only get a label."));
 		track = checkBox("track", "Track", false, this::refresh);
 		track.setTooltip(new Tooltip(
 			"Draw the path of each molecule from the X and Y columns"));
-		all = checkBox("all", "All molecules", false,
-			pane::refreshOverlays);
-		all.setTooltip(new Tooltip(
-			"Show all molecules of this record, also with their DNAs, objects and other shapes. They are always shown while none is selected."));
-		colors.getItems().add(SINGLE_COLOR);
-		colors.getItems().addAll(FijiLuts.names());
-		// Only if it is installed, it is not one of ImageJ's own.
-		colors.setValue(SINGLE_COLOR);
-		for (String name : DEFAULT_LUTS)
-			if (colors.getItems().contains(name)) {
-				colors.setValue(name);
-				break;
-			}
-		colors.setTooltip(new Tooltip(
-			"One color, or a color for each molecule from a lookup table. glasbey gives the most distinct colors. DNAs, objects and arches get the same color."));
-		choice("colors", colors, this::colorsChanged);
-		color = colorPicker("color", MarsImagePane.OVERLAY_COLOR, this::repaint);
-		color.disableProperty().bind(colors.valueProperty().isNotEqualTo(
-			SINGLE_COLOR));
 		radius = numberField("radius", 5, this::repaint);
-		magnification = numberField("zoom", 10, pane::centerOnMolecule);
-		magnification.setTooltip(new Tooltip(
-			"Zoom for a selected molecule, relative to the full view"));
 
 		row(grid, "T", tColumn);
 		row(grid, "X", xColumn);
 		row(grid, "Y", yColumn);
 		grid.addRow(grid.getRowCount(), show, track);
 		wideRow(grid, all);
-		// Not as wide as the longest LUT name, so the color button fits.
-		colors.setPrefWidth(80);
-		color.setMinWidth(Region.USE_PREF_SIZE);
-		HBox.setHgrow(colors, Priority.ALWAYS);
-		final HBox colorBox = new HBox(6, colors, color);
-		colorBox.setAlignment(Pos.CENTER_LEFT);
-		row(grid, "Color", colorBox);
+		row(grid, "Color", colors.getNode());
 		row(grid, "Radius", radius);
 		row(grid, "Scale factor", magnification);
-		final Button center = new Button("Center on molecule");
-		center.disableProperty().bind(pane.moleculeSelectedProperty().not());
-		center.setOnAction(e -> pane.centerOnMolecule());
-		wideRow(grid, center);
+		wideRow(grid, centerButton("Center on molecule"));
+	}
+
+	@Override
+	protected void addOldSettings() {
+		// Before Show and Color replaced them.
+		oldSetting("circle", value -> setShown(Boolean.parseBoolean(value)));
+		oldSetting("label", value -> {
+			if (Boolean.parseBoolean(value)) setShown(true);
+		});
+		oldSetting("rainbow", value -> colors.chooseTable(Boolean.parseBoolean(
+			value) ? "Spectrum" : LutColors.SINGLE_COLOR));
 	}
 
 	@Override
 	protected Node getNode() {
 		return grid;
-	}
-
-	/** The name itself, or else in lower case as in older archives, or null. */
-	private static String find(final Collection<String> names,
-		final String name)
-	{
-		if (names.contains(name)) return name;
-		final String lower = name.toLowerCase(Locale.ROOT);
-		return names.contains(lower) ? lower : null;
 	}
 
 	private void updateColumns() {
@@ -205,18 +151,6 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		}
 	}
 
-	private static void setNames(final ComboBox<String> comboBox,
-		final List<String> names, final String initial)
-	{
-		if (comboBox.getItems().equals(names)) return;
-		final String value = comboBox.getValue();
-		// A SearchableComboBox looks up the value in its filtered list, which is
-		// out of date while the names change, so there must be no value then.
-		comboBox.setValue(null);
-		comboBox.getItems().setAll(names);
-		comboBox.setValue(names.contains(value) ? value : find(names, initial));
-	}
-
 	@Override
 	protected void recordChanged() {
 		// Commands can add columns.
@@ -228,44 +162,19 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		show.setSelected(shown);
 	}
 
-	boolean isAllSelected() {
-		return all.isSelected();
-	}
-
-	void selectAll() {
-		all.setSelected(true);
-	}
-
-	/** Shows the molecules of the record, for example after they were added. */
+	@Override
 	void showMolecules() {
 		updateColumns();
 		final boolean anyShown = pane.getSections().stream().anyMatch(
 			s -> s != this && s instanceof MoleculeOverlaySection &&
 				((MoleculeOverlaySection<?>) s).isShown());
 		if (!anyShown) show.setSelected(true);
-		if (all.isSelected()) pane.refreshOverlays();
-		else selectAll();
-	}
-
-	/** The other sections show all molecules too. */
-	@Override
-	protected void settingsRestored() {
-		pane.refreshOverlays();
+		super.showMolecules();
 	}
 
 	private void positionChanged() {
 		refresh();
 		pane.centerOnMolecule();
-	}
-
-	/** The other sections draw with the colors too. */
-	private void colorsChanged() {
-		refresh();
-		pane.getViewer().repaintOverlays();
-	}
-
-	double getMagnification() {
-		return number(magnification);
 	}
 
 	/** Mean position of a molecule in the X and Y columns, or null. */
@@ -282,38 +191,6 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 		if (!t.hasColumn(xName) || !t.hasColumn(yName)) return null;
 		final double x = t.mean(xName), y = t.mean(yName);
 		return Double.isNaN(x) || Double.isNaN(y) ? null : new double[] { x, y };
-	}
-
-	/**
-	 * The color of a molecule from the LUT chosen, or null for a single color.
-	 * Always the same for the same molecule.
-	 */
-	Color getColor(final String uid) {
-		final Color[] colors = getLut();
-		return colors == null ? null : colors[Math.floorMod(uid.hashCode() * 31L,
-			colors.length)];
-	}
-
-	/** The bright colors of the LUT chosen, or null for a single color. */
-	private Color[] getLut() {
-		final String name = colors.getValue();
-		if (name == null || SINGLE_COLOR.equals(name)) return null;
-		if (!name.equals(lutName)) {
-			lutName = name;
-			lut = null;
-			final int[] argb = FijiLuts.load(name);
-			if (argb != null) {
-				final List<Color> bright = new ArrayList<>();
-				for (int c : argb) {
-					final Color rgb = Color.rgb((c >> 16) & 0xff, (c >> 8) & 0xff, c &
-						0xff);
-					// Dark ones are hard to see on the image.
-					if (rgb.getBrightness() >= 0.35) bright.add(rgb);
-				}
-				if (!bright.isEmpty()) lut = bright.toArray(new Color[0]);
-			}
-		}
-		return lut;
 	}
 
 	@Override
@@ -391,8 +268,8 @@ class LocationSection extends MoleculeOverlaySection<LocationSection.Location> {
 	{
 		final Color own = getColor(item.uid);
 		final Color shapeColor = isShape(item) ? item.shape.getLineColor() : null;
-		final Color c = own != null ? own : shapeColor != null ? shapeColor : color
-			.getValue();
+		final Color c = own != null ? own : shapeColor != null ? shapeColor
+			: colors.getSingle();
 		gc.setStroke(c);
 		gc.setFill(c);
 		final double r = number(radius) * view.scale();

@@ -33,7 +33,10 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
 
 import net.imagej.ops.OpService;
 import net.imglib2.Interval;
@@ -59,20 +62,12 @@ import org.scijava.widget.Button;
 
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.BlockLoader;
+import de.mpg.biochem.mars.fx.bdv.DnaMolecule.DnaRoi;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.dialogs.RegionCommand;
-import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
 import de.mpg.biochem.mars.image.DNAFinder;
 import de.mpg.biochem.mars.image.DNASegment;
-import de.mpg.biochem.mars.metadata.MarsMetadata;
-import de.mpg.biochem.mars.molecule.Molecule;
-import de.mpg.biochem.mars.molecule.MoleculeArchive;
-import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
-import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
-import de.mpg.biochem.mars.table.MarsTable;
-import de.mpg.biochem.mars.util.LogBuilder;
-import de.mpg.biochem.mars.util.MarsMath;
 
 /**
  * Finds the location of vertically aligned DNA molecules within the specified
@@ -109,7 +104,8 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 
 	private MarsBdvView bdvView;
 	
-	private MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive;
+	// Gets the UID of the metadata record and the DNAs found on it.
+	private BiConsumer<String, List<DnaRoi>> receiver;
 
 	/**
 	 * INPUT SETTINGS
@@ -206,9 +202,9 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		callback = "previewChanged")
 	private boolean preview = false;
 	
-	@Parameter(label = "Create DNA molecule records",
-			description = "Creates records for the DNA molecules",
-			callback = "createDNAmoleculeRecords", persist = false)
+	@Parameter(label = "Add to ROI Manager",
+			description = "Lists the DNAs in the ROI Manager, where they can be edited before molecules are created",
+			callback = "addToRoiManager", persist = false)
 	private Button addDNAsButton;
 
 	//@Parameter(label = "Label", style = ChoiceWidget.RADIO_BUTTON_VERTICAL_STYLE +
@@ -223,7 +219,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	private final RegionSelector regionSelector = new RegionSelector(this,
 		true);
 	private boolean activeOverlay = false;
-	private List<DNASegment> segments;
+	private volatile List<DNASegment> segments;
 
 	@Override
 	public void initialize() {
@@ -336,80 +332,55 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		regionSelector.start(bdvView, (selected, wholeImage) -> interval = selected);
 	}
 	
-	protected void createDNAmoleculeRecords() {
+	protected void addToRoiManager() {
 		//save the current settings to the PrefService 
 		//so they are reloaded the next time the command is opened.
 		saveInputs();
-		if (archive != null) {
-			if (segments == null || segments.isEmpty()) throw new IllegalStateException(
-				"No DNAs found. Switch on Preview to see which DNAs are found at the current time point.");
-			archive.getWindow().lock();
-			List<String> uids = new ArrayList<>();
-			for (DNASegment segment : segments) {
-				//Add an empty table...
-				MarsTable table = new MarsTable("table");
-				
-				//Build molecule record with DNA location
-				Molecule molecule = archive.createMolecule(MarsMath.getUUID58(), table);
-				molecule.setMetadataUID(bdvView.getMetadataUID());
-				molecule.setImage(archive.getMetadata(bdvView.getMetadataUID()).getImage(0).getImageID());
-				molecule.setParameter("Dna_Top_X1", segment.getX1());
-				molecule.setParameter("Dna_Top_Y1", segment.getY1());
-				molecule.setParameter("Dna_Bottom_X2", segment.getX2());
-				molecule.setParameter("Dna_Bottom_Y2", segment.getY2());
-				
-				molecule.addTag("Bdv DNA Finder");
-				//add to archive
-				archive.put(molecule);
-				//should add something to the archive log ... logService.info("Added DnaMolecule record " + molecule.getUID());
-				uids.add(molecule.getUID());
-			}
-			
-			LogBuilder builder = new LogBuilder();
-			String log = LogBuilder.buildTitleBlock(getInfo().getLabel());
-			
-			String uidList = uids.get(0);
-			for (int i=1; i<uids.size(); i++)
-				uidList = uidList + ", " + uids.get(i);
-			
-			builder.addParameter("Created DnaMolecules", uidList);
-			addInputParameterLog(builder);
-			log += builder.buildParameterList();
-			log += "\n" + LogBuilder.endBlock();
-			archive.getMetadata(bdvView.getMetadataUID()).logln(log);
-			
-			archive.getWindow().unlock();
-			final String lastUID = uids.get(uids.size() - 1);
-			((AbstractMoleculeArchiveFxFrame) archive.getWindow()).showNewMolecules(lastUID);
-		}
+		final List<DNASegment> found = segments;
+		final List<DnaRoi> rois = new ArrayList<>();
+		final DnaRoi.Origin origin = new DnaRoi.Origin(getInfo().getLabel(),
+			"Bdv DNA Finder", describeInputs());
+		if (found != null) for (DNASegment dna : found)
+			if (!Double.isNaN(dna.getX1() + dna.getY1() + dna.getX2() + dna.getY2()))
+				rois.add(new DnaRoi(dna, origin));
+		if (rois.isEmpty()) throw new IllegalStateException(
+			"No DNAs found. Switch on Preview to see which DNAs are found at the current time point.");
+		receiver.accept(bdvView.getMetadataUID(), rois);
+		// The preview would cover the DNAs while they are edited.
+		segments = null;
+		preview = false;
+		if (activeOverlay) bdvView.removeOverlay(previewOverlay);
+		activeOverlay = false;
 	}
 	
-	private void addInputParameterLog(LogBuilder builder) {
-		builder.addParameter("Metadata UID", bdvView.getMetadataUID());
-		builder.addParameter("Region", "(" + interval.min(0) + ", " + interval.min(1) + ") to (" + interval.max(0) + ", " + interval.max(1) + ")");
-		builder.addParameter("Source", source);
-		builder.addParameter("Gaussian smoothing sigma", String.valueOf(
+	/** The settings, for the log. */
+	private Map<String, String> describeInputs() {
+		final Map<String, String> inputs = new LinkedHashMap<>();
+		inputs.put("Region", "(" + interval.min(0) + ", " + interval.min(1) + ") to (" + interval.max(0) + ", " + interval.max(1) + ")");
+		inputs.put("Source", source);
+		inputs.put("Gaussian smoothing sigma", String.valueOf(
 			this.gaussSigma));
-		builder.addParameter("DoG filter", String.valueOf(useDogFilter));
-		builder.addParameter("DoG radius", String.valueOf(dogFilterRadius));
-		builder.addParameter("Threshold", String.valueOf(threshold));
-		builder.addParameter("Minimum distance", String.valueOf(minimumDistance));
-		builder.addParameter("Optimal DNA length", String.valueOf(
+		inputs.put("DoG filter", String.valueOf(useDogFilter));
+		inputs.put("DoG radius", String.valueOf(dogFilterRadius));
+		inputs.put("Threshold", String.valueOf(threshold));
+		inputs.put("Minimum distance", String.valueOf(minimumDistance));
+		inputs.put("Optimal DNA length", String.valueOf(
 			optimalDNALength));
-		builder.addParameter("DNA end search radius Y", String.valueOf(
+		inputs.put("DNA end search radius Y", String.valueOf(
 			yDNAEndSearchRadius));
-		builder.addParameter("DNA end search radius X", String.valueOf(
+		inputs.put("DNA end search radius X", String.valueOf(
 			xDNAEndSearchRadius));
-		builder.addParameter("Filter by median intensity", String.valueOf(
+		inputs.put("Filter by median intensity", String.valueOf(
 			medianIntensityFilter));
-		builder.addParameter("Median intensity lower bound", String.valueOf(
+		inputs.put("Median intensity lower bound", String.valueOf(
 			medianIntensityLowerBound));
-		builder.addParameter("Filter by variance", String.valueOf(varianceFilter));
-		builder.addParameter("Intensity variance upper bound", String.valueOf(
+		inputs.put("Filter by variance", String.valueOf(varianceFilter));
+		inputs.put("Intensity variance upper bound", String.valueOf(
 			varianceUpperBound));
-		builder.addParameter("Fit peaks", String.valueOf(fit));
-		builder.addParameter("Fit radius", String.valueOf(fitRadius));
-		builder.addParameter("Fit 2nd order", String.valueOf(fitSecondOrder));
+		inputs.put("Fit peaks", String.valueOf(fit));
+		inputs.put("Fit radius", String.valueOf(fitRadius));
+		inputs.put("Fit 2nd order", String.valueOf(fitSecondOrder));
+		return inputs;
 	}
 	
 	public class DnaMoleculePreviewOverlay extends MarsBdvOverlay {
@@ -427,10 +398,12 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 			g.setPaint( intersectionFillColor );
 			g.fillRect((int) selection.min(0), (int) selection.min(1), (int)(selection.max(0) - selection.min(0)), (int)(selection.max(1) - selection.min(1)));
 			
-		  segments = findDNAsInT(getTimePointIndex());
+			// The other one can be set to null meanwhile.
+			final List<DNASegment> found = findDNAsInT(getTimePointIndex());
+			segments = found;
 		  
-			if (segments.size() > 0) {
-				for (DNASegment segment : segments) {
+			if (found.size() > 0) {
+				for (DNASegment segment : found) {
 					if (Double.isNaN(segment.getX1()) || Double.isNaN(segment.getY1()) || Double.isNaN(segment
 						.getX2()) || Double.isNaN(segment.getY2())) return;
 	
@@ -486,12 +459,12 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		return bdvView;
 	}
 
-	public void setArchive(MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive) {
-		this.archive = archive;
-	}
-	
-	public MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> getArchive() {
-		return archive;
+	/**
+	 * Sets what gets the DNAs that are found, with the UID of their metadata
+	 * record. Called on another thread than the JavaFX one.
+	 */
+	public void setReceiver(final BiConsumer<String, List<DnaRoi>> receiver) {
+		this.receiver = receiver;
 	}
 
 	public void setGaussianSigma(double gaussSigma) {

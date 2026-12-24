@@ -38,6 +38,7 @@ import java.util.function.Supplier;
 
 import org.scijava.command.DynamicCommand;
 
+import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay;
 import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
@@ -122,6 +123,16 @@ public abstract class ImageSection {
 	/** Buttons to show in the Tools section, next to those of Mars. */
 	protected List<Node> getTools() {
 		return Collections.emptyList();
+	}
+
+	/**
+	 * What a click on something this section draws does, or null if nothing is at
+	 * that position on the canvas. Used before looking for molecules there.
+	 */
+	protected Runnable findClick(final ViewerOverlay.ViewPosition view,
+		final double x, final double y)
+	{
+		return null;
 	}
 
 	/**

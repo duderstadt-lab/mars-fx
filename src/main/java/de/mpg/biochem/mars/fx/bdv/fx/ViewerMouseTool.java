@@ -28,6 +28,9 @@
  */
 package de.mpg.biochem.mars.fx.bdv.fx;
 
+import javafx.scene.Cursor;
+import javafx.scene.input.KeyCode;
+
 /**
  * Receives the left mouse button and mouse movements of a {@link MarsViewerFX}
  * before its own navigation. Positions are global (image) coordinates. Methods
@@ -40,6 +43,24 @@ public interface ViewerMouseTool {
 
 	/** Only called after {@link #pressed} returned true. */
 	default void dragged(final double x, final double y) {}
+
+	/**
+	 * Called when the button is released. Only called after {@link #pressed}
+	 * returned true.
+	 */
+	default void released(final double x, final double y) {}
+
+	/** Called for keys pressed on the image. Returns true to use the key. */
+	default boolean keyPressed(final KeyCode key) {
+		return false;
+	}
+
+	/** The cursor at a position, or null for the default one. */
+	default Cursor getCursor(final double x, final double y,
+		final double tolerance)
+	{
+		return null;
+	}
 
 	/** Called when the mouse moves without a button pressed. */
 	default void moved(final double x, final double y) {}

@@ -30,23 +30,15 @@ package de.mpg.biochem.mars.fx.bdv.fx.image;
 
 import java.util.List;
 
-import de.mpg.biochem.mars.fx.bdv.DnaMolecule.DnaRecords;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsDNAFinderBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsDNAPeakTrackerBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsObjectIntegrationBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsObjectTrackerBdvCommand;
 import de.mpg.biochem.mars.fx.bdv.commands.MarsPeakTrackerBdvCommand;
-import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay;
-import de.mpg.biochem.mars.fx.dialogs.RoverConfirmationDialog;
-import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
-import de.mpg.biochem.mars.image.DNASegment;
-import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
-import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
 
 /**
@@ -58,14 +50,14 @@ class ToolsSection extends ImageSection {
 
 	private final VBox box = new VBox(6);
 
-	private ToggleButton drawButton;
-	private DnaLineTool lineTool;
-	private String drawingMetaUID;
-
 	/**
 	 * @param others sections that may have tools of their own.
+	 * @param rois lists the DNAs that are drawn and found, null if the archive is
+	 *          not for DNAs.
 	 */
-	ToolsSection(final MarsImagePane pane, final List<ImageSection> others) {
+	ToolsSection(final MarsImagePane pane, final List<ImageSection> others,
+		final RoiManagerSection rois)
+	{
 		super(pane, "Tools");
 		box.setPadding(new Insets(6));
 		box.disableProperty().bind(pane.loadedProperty().not());
@@ -92,13 +84,14 @@ class ToolsSection extends ImageSection {
 					command.setSelectedObjectUID(pane.getSelectedMolecule().getUID());
 				}));
 		}
-		if (archive.isDna()) {
-			add(commandButton("Find DNA", "Find DNAs and add them as molecules",
+		if (rois != null) {
+			add(commandButton("Find DNAs",
+				"Find DNAs and list them in the ROI Manager",
 				MarsDNAFinderBdvCommand::new, command -> {
 					command.setBdvView(pane);
-					command.setArchive(archive.get());
+					command.setReceiver(rois::addFound);
 				}));
-			addDrawingTools();
+			add(rois.getDrawButton());
 			add(moleculeCommandButton("Add Track",
 				"Track peaks on the selected DNA and add them to its table",
 				MarsDNAPeakTrackerBdvCommand::new, command -> {
@@ -127,68 +120,5 @@ class ToolsSection extends ImageSection {
 	@Override
 	protected Node getNode() {
 		return box;
-	}
-
-	@Override
-	protected void recordChanged() {
-		// The lines belong to the record they were drawn on.
-		if (lineTool != null && !drawingMetaUID.equals(pane.getMetadataUID()))
-			drawButton.setSelected(false);
-	}
-
-	@Override
-	protected void dispose() {
-		lineTool = null;
-	}
-
-	// ---------------------------------------------------------------------
-	// Drawing DNAs
-
-	private void addDrawingTools() {
-		drawButton = drawingButton("Draw DNAs",
-			"Click both ends of each DNA. Switch off to add them as molecules.");
-		final Button removeLast = new Button("Remove last");
-		final Button clear = new Button("Clear");
-		removeLast.disableProperty().bind(drawButton.selectedProperty().not());
-		clear.disableProperty().bind(drawButton.selectedProperty().not());
-		removeLast.setOnAction(e -> lineTool.removeLast());
-		clear.setOnAction(e -> lineTool.clear());
-		drawButton.selectedProperty().addListener((ob, o, selected) -> {
-			if (selected) startDrawing();
-			else finishDrawing();
-		});
-		box.getChildren().add(new FlowPane(6, 6, drawButton, removeLast, clear));
-	}
-
-	private void startDrawing() {
-		drawingMetaUID = pane.getMetadataUID();
-		lineTool = new DnaLineTool(pane.getViewer()::repaintOverlays);
-		pane.getViewer().addOverlay(lineTool);
-		pane.getViewer().setMouseTool(lineTool);
-	}
-
-	private void finishDrawing() {
-		if (lineTool == null) return;
-		final List<DNASegment> segments = lineTool.getSegments();
-		final String metaUID = drawingMetaUID;
-		pane.getViewer().setMouseTool(null);
-		pane.getViewer().removeOverlay((ViewerOverlay) lineTool);
-		lineTool = null;
-		if (segments.isEmpty()) return;
-
-		// Not from within the change that ended the drawing.
-		Platform.runLater(() -> {
-			if (pane.getArchive() == null || box.getScene() == null) return;
-			final AbstractMoleculeArchiveFxFrame<?, ?> frame =
-				(AbstractMoleculeArchiveFxFrame<?, ?>) pane.getArchive().get()
-					.getWindow();
-			new RoverConfirmationDialog(box.getScene().getWindow(),
-				"Create DnaMolecule records from drawn DNAs?", "Yes", "No")
-					.showAndWait().ifPresent(result -> {
-						if (result.getButtonData().isDefaultButton()) frame.runTask(
-							() -> DnaRecords.create(pane.getArchive().get(), metaUID,
-								segments), "Creating DnaMolecule records...");
-					});
-		});
 	}
 }

@@ -136,7 +136,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	private MarsViewerFXPane viewerPane;
 	private MarsViewerFX viewer;
 	private final List<ImageSection> sections = new ArrayList<>();
-	private LocationSection locationSection;
+	private AbstractLocationSection<?> locationSection;
 	private Function<MarsImagePane, List<ImageSection>> sectionFactory =
 		pane -> Collections.emptyList();
 	private boolean rendering = false;
@@ -144,6 +144,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	private volatile Archive archive;
 	private volatile MarsBdvSources<?> sources;
 	private volatile String metaUID;
+	private boolean driftCorrected = false;
 	// Selected in the Molecules tab, may be of another record than the one shown.
 	private volatile Molecule molecule;
 	// The molecule the view was last set for, in the record shown.
@@ -494,7 +495,12 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	private Runnable findClick(final ViewPosition view, final double x,
 		final double y)
 	{
-		if (moleculeOpener == null || !loaded.get()) return null;
+		if (!loaded.get()) return null;
+		for (ImageSection section : sections) {
+			final Runnable click = section.findClick(view, x, y);
+			if (click != null) return click;
+		}
+		if (moleculeOpener == null) return null;
 		MoleculeOverlaySection.Hit nearest = null;
 		for (ImageSection section : sections) {
 			if (!(section instanceof MoleculeOverlaySection)) continue;
@@ -556,6 +562,9 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		if (opened != null && !opened.equals(newSources)) closeSources();
 		openedSources.put(metadata.getUID(), newSources);
 		metaUID = metadata.getUID();
+		// Sources with a single timepoint are never corrected.
+		driftCorrected = recordSources.stream().anyMatch(source -> source
+			.getCorrectDrift() && !source.getSingleTimePointMode());
 		shownSources = newSources;
 		if (sources == null) sources = new MarsBdvSources(true);
 		if (loader == null) loader = newExecutor("Mars image loader");
@@ -716,11 +725,15 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		});
 
 		if (archive.isObject()) sections.add(new ObjectSection(this));
-		if (archive.isDna()) sections.add(new DnaSection(this));
 		sections.addAll(sectionFactory.apply(this));
-		locationSection = new LocationSection(this);
+		updateSettings();
+		locationSection = archive.isDna() ? new DnaLocationSection(this)
+			: new LocationSection(this);
 		sections.add(locationSection);
-		sections.add(new ToolsSection(this, new ArrayList<>(sections)));
+		final RoiManagerSection rois = archive.isDna() ? new RoiManagerSection(
+			this) : null;
+		sections.add(new ToolsSection(this, new ArrayList<>(sections), rois));
+		if (rois != null) sections.add(rois);
 		for (ImageSection section : sections) {
 			sectionDefaults.put(section.getTitle(), section.getSettings());
 			section.setSettings(settings.get(section.getTitle()));
@@ -792,6 +805,11 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		return new ArrayList<>(sections);
 	}
 
+	/** Expands a section and scrolls to it. */
+	void revealSection(final String title) {
+		if (viewerPane != null) viewerPane.getSidePanel().revealSection(title);
+	}
+
 	public Context getContext() {
 		return context;
 	}
@@ -828,6 +846,11 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 				e.printStackTrace();
 			}
 		});
+	}
+
+	/** True if the drift of any source of the record shown is corrected. */
+	boolean isDriftCorrected() {
+		return driftCorrected;
 	}
 
 	// ---------------------------------------------------------------------
@@ -1058,8 +1081,15 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			k -> new LinkedHashMap<>()).putAll(changed);
 	}
 
+	/** Renames stored settings of earlier versions. */
+	private void updateSettings() {
+		if (archive != null && archive.isDna()) DnaLocationSection.updateSettings(
+			settings);
+	}
+
 	/** Uses the defaults for all settings that are not stored. */
 	private void settingsReset() {
+		updateSettings();
 		for (ImageSection section : sections) {
 			final Map<String, String> values = new LinkedHashMap<>(sectionDefaults
 				.getOrDefault(section.getTitle(), Collections.emptyMap()));
@@ -1266,6 +1296,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			}
 			sectionEdited(title, values);
 		}
+		updateSettings();
 		for (ImageSection section : sections)
 			section.setSettings(settings.get(section.getTitle()));
 		applyDisplay(settings.get(DISPLAY));

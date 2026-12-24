@@ -100,6 +100,7 @@ public class MarsViewerSidePanel extends BorderPane {
 	private final MarsViewerFX viewer;
 	private final List<TitledPane> sections = new ArrayList<>();
 	private final VBox sectionsBox = new VBox();
+	private final ScrollPane scrollPane = new ScrollPane(sectionsBox);
 
 	// Sources
 	private final VBox sourceRows = new VBox(2);
@@ -146,7 +147,6 @@ public class MarsViewerSidePanel extends BorderPane {
 		// Closed, it is rarely needed.
 		addSection("Processing", processingBox, false);
 
-		final ScrollPane scrollPane = new ScrollPane(sectionsBox);
 		ScrollPanes.disableCache(scrollPane);
 		scrollPane.setFitToWidth(true);
 		scrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
@@ -187,6 +187,27 @@ public class MarsViewerSidePanel extends BorderPane {
 		pane.setExpanded(expanded);
 		sections.add(pane);
 		sectionsBox.getChildren().add(pane);
+	}
+
+	/** Expands a section and scrolls to it if it can not be seen completely. */
+	public void revealSection(final String title) {
+		for (TitledPane section : sections) {
+			if (!section.getText().equals(title)) continue;
+			section.setExpanded(true);
+			// Once its size is known.
+			Platform.runLater(() -> {
+				scrollPane.applyCss();
+				scrollPane.layout();
+				final double visible = scrollPane.getViewportBounds().getHeight();
+				final double hidden = sectionsBox.getHeight() - visible;
+				if (visible <= 0 || hidden <= 0) return;
+				final double top = section.getBoundsInParent().getMinY();
+				final double bottom = section.getBoundsInParent().getMaxY();
+				double y = scrollPane.getVvalue() * hidden;
+				y = Math.min(top, Math.max(y, bottom - visible));
+				scrollPane.setVvalue(Math.min(1, y / hidden));
+			});
+		}
 	}
 
 	// ---------------------------------------------------------------------

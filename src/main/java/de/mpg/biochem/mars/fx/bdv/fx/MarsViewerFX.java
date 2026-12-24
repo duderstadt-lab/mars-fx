@@ -257,6 +257,8 @@ public class MarsViewerFX extends BorderPane {
 	// The left button was pressed while there was no mouse tool.
 	private boolean pressedOnImage = false;
 	private Runnable cancelRegionSelection;
+	// Tells the user about the mouse tool, or null.
+	private HBox toolBar;
 	private boolean commandOverlaysVisible = true;
 
 	// Render-pixel size of the canvas, read by the painter thread.
@@ -1232,6 +1234,57 @@ public class MarsViewerFX extends BorderPane {
 	}
 
 	/**
+	 * Sets the mouse tool and shows a bar with a hint at the bottom of the image,
+	 * so that the user knows that dragging does something else.
+	 *
+	 * @param tool the tool.
+	 * @param hint what the user can do.
+	 * @param buttons shown next to the hint.
+	 * @return removes the tool, unless there is another one by now, and the bar.
+	 */
+	public Runnable setMouseTool(final ViewerMouseTool tool, final String hint,
+		final Button... buttons)
+	{
+		// It would give the image back to the tool that was used before.
+		cancelRegionSelection();
+		if (toolBar != null) viewPane.getChildren().remove(toolBar);
+		final HBox bar = createBar(hint, buttons);
+		toolBar = bar;
+		viewPane.getChildren().add(bar);
+		setMouseTool(tool);
+		return () -> {
+			cancelRegionSelection();
+			viewPane.getChildren().remove(bar);
+			if (toolBar == bar) toolBar = null;
+			if (mouseTool == tool) setMouseTool(null);
+		};
+	}
+
+	private void cancelRegionSelection() {
+		if (cancelRegionSelection != null) cancelRegionSelection.run();
+	}
+
+	/** A bar for the bottom of the image. */
+	private static HBox createBar(final String hint, final Button... buttons) {
+		final Label label = new Label(hint);
+		label.setStyle("-fx-text-fill: white;");
+		label.setWrapText(true);
+		final HBox bar = new HBox(8, label);
+		for (Button button : buttons) {
+			button.setMinWidth(Region.USE_PREF_SIZE);
+			bar.getChildren().add(button);
+		}
+		bar.setAlignment(Pos.CENTER);
+		bar.setPadding(new Insets(6, 10, 6, 10));
+		bar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+		bar.setStyle(
+			"-fx-background-color: rgba(0,0,0,0.7); -fx-background-radius: 6;");
+		StackPane.setAlignment(bar, Pos.BOTTOM_CENTER);
+		StackPane.setMargin(bar, new Insets(10));
+		return bar;
+	}
+
+	/**
 	 * Sets what finds the things that can be clicked in the overlays, or null
 	 * for none. Nothing can be clicked while there is a mouse tool.
 	 */
@@ -1278,23 +1331,15 @@ public class MarsViewerFX extends BorderPane {
 			final Button whole = new Button("Whole image");
 			whole.setTooltip(new Tooltip("Use the whole image instead of the box"));
 			final Button cancel = new Button("Cancel");
-			final Label hint = new Label("Drag the box or its corners");
-			hint.setStyle("-fx-text-fill: white;");
-			final HBox bar = new HBox(8, hint, use, cancel);
-			if (offerWhole) bar.getChildren().add(2, whole);
-			bar.setAlignment(Pos.CENTER);
-			bar.setPadding(new Insets(6, 10, 6, 10));
-			bar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-			bar.setStyle(
-				"-fx-background-color: rgba(0,0,0,0.7); -fx-background-radius: 6;");
-			StackPane.setAlignment(bar, Pos.BOTTOM_CENTER);
-			StackPane.setMargin(bar, new Insets(10));
+			final HBox bar = createBar("Drag the box or its corners", offerWhole
+				? new Button[] { use, whole, cancel } : new Button[] { use, cancel });
 
 			final ViewerMouseTool previousTool = mouseTool;
 			final Runnable cancelThis = () -> selection.complete(null);
 			final Runnable remove = () -> {
 				if (!viewPane.getChildren().remove(bar)) return;
 				if (cancelRegionSelection == cancelThis) cancelRegionSelection = null;
+				if (toolBar != null) toolBar.setVisible(true);
 				// Another tool may have been chosen meanwhile.
 				if (mouseTool == box) setMouseTool(previousTool);
 				removeOverlay(box);
@@ -1304,6 +1349,8 @@ public class MarsViewerFX extends BorderPane {
 			whole.setOnAction(e -> selection.complete(range));
 			cancel.setOnAction(e -> cancelThis.run());
 
+			// Both are at the same place.
+			if (toolBar != null) toolBar.setVisible(false);
 			viewPane.getChildren().add(bar);
 			addOverlay(box);
 			setMouseTool(box);
@@ -1404,6 +1451,13 @@ public class MarsViewerFX extends BorderPane {
 		return String.valueOf(value);
 	}
 
+	/** The size of a few screen pixels in global coordinates. */
+	private double hitTolerance() {
+		final AffineTransform3D transform = state.getViewerTransform();
+		return HIT_TOLERANCE * outputScale / Math.hypot(transform.get(0, 0),
+			transform.get(1, 0));
+	}
+
 	/** Global coordinates of the mouse. */
 	private double[] mousePosition() {
 		final double[] position = new double[3];
@@ -1456,6 +1510,8 @@ public class MarsViewerFX extends BorderPane {
 			}
 			final double[] position = mousePosition();
 			mouseTool.moved(position[0], position[1]);
+			canvasPane.setCursor(mouseTool.getCursor(position[0], position[1],
+				hitTolerance()));
 		});
 
 		canvasPane.addEventHandler(MouseEvent.MOUSE_EXITED, e -> {
@@ -1471,11 +1527,8 @@ public class MarsViewerFX extends BorderPane {
 				.getButton() == MouseButton.PRIMARY;
 			if (mouseTool != null && e.getButton() == MouseButton.PRIMARY) {
 				final double[] position = mousePosition();
-				final double tolerance = HIT_TOLERANCE * outputScale / Math.hypot(state
-					.getViewerTransform().get(0, 0), state.getViewerTransform().get(1,
-						0));
 				mouseToolActive = mouseTool.pressed(position[0], position[1],
-					tolerance);
+					hitTolerance());
 				if (mouseToolActive) {
 					e.consume();
 					return;
@@ -1505,7 +1558,11 @@ public class MarsViewerFX extends BorderPane {
 
 		canvasPane.addEventHandler(MouseEvent.MOUSE_RELEASED, e -> {
 			updateMouse(e);
-			if (e.getButton() == MouseButton.PRIMARY) mouseToolActive = false;
+			if (e.getButton() == MouseButton.PRIMARY && mouseToolActive) {
+				mouseToolActive = false;
+				final double[] position = mousePosition();
+				mouseTool.released(position[0], position[1]);
+			}
 			if (activeDrag != null) {
 				activeDrag.end(mouseX, mouseY);
 				activeDrag = null;
@@ -1568,7 +1625,8 @@ public class MarsViewerFX extends BorderPane {
 		});
 
 		canvasPane.addEventHandler(KeyEvent.KEY_PRESSED, e -> {
-			if (handleKey(e)) e.consume();
+			if (mouseTool != null && mouseTool.keyPressed(e.getCode()) || handleKey(
+				e)) e.consume();
 		});
 	}
 
