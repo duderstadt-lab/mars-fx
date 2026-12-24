@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.DoubleSupplier;
 
 import net.imagej.ops.OpService;
 import net.imglib2.Interval;
@@ -59,6 +60,7 @@ import org.scijava.plugin.Parameter;
 import org.scijava.plugin.Plugin;
 import org.scijava.ui.UIService;
 import org.scijava.widget.Button;
+import org.scijava.widget.NumberWidget;
 
 import bdv.viewer.Source;
 import de.mpg.biochem.mars.fx.bdv.BlockLoader;
@@ -73,12 +75,9 @@ import de.mpg.biochem.mars.image.DNASegment;
  * Finds the location of vertically aligned DNA molecules within the specified
  * length range. Calculates the vertical gradient of the image and applies a DoG
  * filter. Then a search for pairs of positive and negative peaks is conducted.
- * Vertically aligned pairs with the range provided considered DNA molecules.
- * The ends can be fit with subpixel accuracy. Output can be the number of
- * molecules or a list of positions provided as a table. Alternatively, line
- * Rois can be added to the RoiManager, which can be used to create
- * DnaMoleculeArchives. Thresholds for the intensity and variance in intensity
- * can be applied to further filter the DNA molecule located.
+ * Vertically aligned pairs within the range provided that have signal all the
+ * way between them are considered DNA molecules. The ends are fit with subpixel
+ * accuracy. The DNAs are added to the ROI Manager, where they can be edited.
  *
  * @author Karl Duderstadt
  */
@@ -106,6 +105,9 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	
 	// Gets the UID of the metadata record and the DNAs found on it.
 	private BiConsumer<String, List<DnaRoi>> receiver;
+
+	// The length of a typical DNA drawn by the user, or NaN.
+	private DoubleSupplier drawnLength = () -> Double.NaN;
 
 	/**
 	 * INPUT SETTINGS
@@ -143,55 +145,58 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	@Parameter(visibility = ItemVisibility.MESSAGE, style = "groupLabel")
 	private String findGroup = "Find";
 
-	@Parameter(label = "Gaussian Smoothing Sigma", style = "group:Find")
-	private double gaussSigma = 2;
-
-	@Parameter(label = "DoG filter", style = "group:Find")
-	private boolean useDogFilter = true;
-
-	@Parameter(label = "DoG radius", style = "group:Find")
-	private double dogFilterRadius = 2;
-
-	@Parameter(label = "Threshold", style = "group:Find")
-	private double threshold = 50;
-
-	@Parameter(label = "DNA separation (pixels)", style = "group:Find")
-	private int minimumDistance = 6;
-
-	@Parameter(label = "DNA length (pixels)", style = "group:Find")
+	@Parameter(label = "DNA length (pixels)", min = "1", style = "group:Find")
 	private int optimalDNALength = 38;
 
-	@Parameter(label = "DNA end search Y (pixels)", style = "group:Find")
+	@Parameter(label = "Use length of drawn DNA",
+		description = "Uses the length of the DNA selected in the ROI Manager, or else of those that were drawn",
+		style = "group:Find, align:center", callback = "useDrawnLength",
+		persist = false)
+	private Button drawnLengthButton;
+
+	@Parameter(label = "Length tolerance (pixels)", min = "0",
+		description = "DNAs can be this much shorter or longer",
+		style = "group:Find")
 	private int yDNAEndSearchRadius = 6;
 
-	@Parameter(label = "DNA end search X (pixels)", style = "group:Find")
-	private int xDNAEndSearchRadius = 5;
+	// Not named threshold, which was saved in pixel values.
+	@Parameter(label = "Threshold (x noise)", min = "0.5", stepSize = "0.5",
+		description = "How clearly the ends have to stand out from the noise in the image. Lower it to find dimmer DNAs.",
+		style = "group:Find")
+	private double noiseThreshold = 5;
 
-	@Parameter(label = "Filter by median intensity", style = "group:Find")
-	private boolean medianIntensityFilter = false;
-
-	@Parameter(label = "Median DNA intensity lower bound", style = "group:Find")
-	private int medianIntensityLowerBound = 0;
-
-	@Parameter(label = "Filter by intensity variance", style = "group:Find")
-	private boolean varianceFilter = false;
-
-	@Parameter(label = "DNA intensity variance upper bound", style = "group:Find")
-	private int varianceUpperBound = 1_000_000;
+	@Parameter(label = "Continuity", min = "0", max = "1", stepSize = "0.05",
+		description = "Signal of the weakest part of a DNA relative to its ends. Raise it to leave out pairs of spots, 0 accepts all pairs.",
+		style = NumberWidget.SLIDER_STYLE + ", group:Find")
+	private double minimumContinuity = 0.5;
 
 	/**
-	 * FITTER SETTINGS
+	 * ADVANCED SETTINGS
 	 */
 	@Parameter(visibility = ItemVisibility.MESSAGE, style = "groupLabel")
-	private String fitGroup = "Fit";
+	private String advancedGroup = "Advanced";
 
-	@Parameter(label = "Fit ends", style = "group:Fit")
-	private boolean fit = false;
+	@Parameter(label = "Maximum tilt (pixels)", min = "0",
+		description = "Largest difference in X between the ends of a DNA",
+		style = "group:Advanced")
+	private int maximumTilt = 3;
 
-	@Parameter(label = "2nd order", style = "group:Fit")
-	private boolean fitSecondOrder = false;
+	@Parameter(label = "DNA separation (pixels)", min = "1",
+		description = "Smallest distance between the ends of different DNAs",
+		style = "group:Advanced")
+	private int minimumDistance = 6;
 
-	@Parameter(label = "Radius", style = "group:Fit")
+	@Parameter(label = "Gaussian Smoothing Sigma", min = "0.5", stepSize = "0.5",
+		style = "group:Advanced")
+	private double gaussSigma = 2;
+
+	@Parameter(label = "DoG radius", min = "0.5", stepSize = "0.5",
+		style = "group:Advanced")
+	private double dogFilterRadius = 2;
+
+	@Parameter(label = "Fit radius", min = "1",
+		description = "Size of the region used to fit the ends",
+		style = "group:Advanced")
 	private int fitRadius = 4;
 
 	/**
@@ -246,17 +251,13 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		dnaFinder.setGaussianSigma(gaussSigma);
 		dnaFinder.setOptimalDNALength(optimalDNALength);
 		dnaFinder.setMinimumDistance(minimumDistance);
-		dnaFinder.setXDNAEndSearchRadius(xDNAEndSearchRadius);
+		dnaFinder.setXDNAEndSearchRadius(maximumTilt);
 		dnaFinder.setYDNAEndSearchRadius(yDNAEndSearchRadius);
-		dnaFinder.setUseDogFiler(useDogFilter);
 		dnaFinder.setDogFilterRadius(dogFilterRadius);
-		dnaFinder.setThreshold(threshold);
-		dnaFinder.setFilterByMedianIntensity(medianIntensityFilter);
-		dnaFinder.setMedianIntensityLowerBound(medianIntensityLowerBound);
-		dnaFinder.setFilterByVariance(varianceFilter);
-		dnaFinder.setVarianceUpperBound(varianceUpperBound);
-		dnaFinder.setFit(fit);
-		dnaFinder.setFitSecondOrder(fitSecondOrder);
+		dnaFinder.setThresholdInNoiseUnits(true);
+		dnaFinder.setThreshold(noiseThreshold);
+		dnaFinder.setMinimumContinuity(minimumContinuity);
+		dnaFinder.setFit(true);
 		dnaFinder.setFitRadius(fitRadius);
 		
 		final AffineTransform3D bdvSourceTransform = new AffineTransform3D();
@@ -332,6 +333,15 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		regionSelector.start(bdvView, (selected, wholeImage) -> interval = selected);
 	}
 	
+	/** Called when the button below the DNA length is pressed. */
+	protected void useDrawnLength() {
+		final double length = drawnLength.getAsDouble();
+		if (Double.isNaN(length)) throw new IllegalStateException(
+			"There is no drawn DNA. Draw a typical one with Draw DNAs first, or select one in the ROI Manager.");
+		optimalDNALength = (int) Math.max(1, Math.round(length));
+		preview();
+	}
+
 	protected void addToRoiManager() {
 		//save the current settings to the PrefService 
 		//so they are reloaded the next time the command is opened.
@@ -360,26 +370,16 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		inputs.put("Source", source);
 		inputs.put("Gaussian smoothing sigma", String.valueOf(
 			this.gaussSigma));
-		inputs.put("DoG filter", String.valueOf(useDogFilter));
 		inputs.put("DoG radius", String.valueOf(dogFilterRadius));
-		inputs.put("Threshold", String.valueOf(threshold));
+		inputs.put("Threshold (x noise)", String.valueOf(noiseThreshold));
+		inputs.put("Minimum continuity", String.valueOf(minimumContinuity));
 		inputs.put("Minimum distance", String.valueOf(minimumDistance));
 		inputs.put("Optimal DNA length", String.valueOf(
 			optimalDNALength));
 		inputs.put("DNA end search radius Y", String.valueOf(
 			yDNAEndSearchRadius));
-		inputs.put("DNA end search radius X", String.valueOf(
-			xDNAEndSearchRadius));
-		inputs.put("Filter by median intensity", String.valueOf(
-			medianIntensityFilter));
-		inputs.put("Median intensity lower bound", String.valueOf(
-			medianIntensityLowerBound));
-		inputs.put("Filter by variance", String.valueOf(varianceFilter));
-		inputs.put("Intensity variance upper bound", String.valueOf(
-			varianceUpperBound));
-		inputs.put("Fit peaks", String.valueOf(fit));
+		inputs.put("Maximum tilt", String.valueOf(maximumTilt));
 		inputs.put("Fit radius", String.valueOf(fitRadius));
-		inputs.put("Fit 2nd order", String.valueOf(fitSecondOrder));
 		return inputs;
 	}
 	
@@ -467,115 +467,11 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		this.receiver = receiver;
 	}
 
-	public void setGaussianSigma(double gaussSigma) {
-		this.gaussSigma = gaussSigma;
-	}
-
-	public double getGaussianSigma() {
-		return gaussSigma;
-	}
-
-	public void setUseDogFiler(boolean useDogFilter) {
-		this.useDogFilter = useDogFilter;
-	}
-
-	public void setDogFilterRadius(double dogFilterRadius) {
-		this.dogFilterRadius = dogFilterRadius;
-	}
-
-	public void setThreshold(double threshold) {
-		this.threshold = threshold;
-	}
-
-	public double getThreshold() {
-		return threshold;
-	}
-
-	public void setMinimumDistance(int minimumDistance) {
-		this.minimumDistance = minimumDistance;
-	}
-
-	public int getMinimumDistance() {
-		return minimumDistance;
-	}
-
-	public void setOptimalDNALength(int optimalDNALength) {
-		this.optimalDNALength = optimalDNALength;
-	}
-
-	public int getOptimalDNALength() {
-		return optimalDNALength;
-	}
-
-	public void setYDNAEndSearchRadius(int yDNAEndSearchRadius) {
-		this.yDNAEndSearchRadius = yDNAEndSearchRadius;
-	}
-
-	public int getYDNAEndSearchRadius() {
-		return yDNAEndSearchRadius;
-	}
-
-	public void setXDNAEndSearchRadius(int xDNAEndSearchRadius) {
-		this.xDNAEndSearchRadius = xDNAEndSearchRadius;
-	}
-
-	public int getXDNAEndSearchRadius() {
-		return xDNAEndSearchRadius;
-	}
-
-	public void setFilterByVariance(boolean varianceFilter) {
-		this.varianceFilter = varianceFilter;
-	}
-
-	public boolean getFilterByVariance() {
-		return this.varianceFilter;
-	}
-
-	public double getVarianceUpperBound() {
-		return varianceUpperBound;
-	}
-
-	public void setVarianceUpperBound(int varianceUpperBound) {
-		this.varianceUpperBound = varianceUpperBound;
-	}
-
-	public void setFilterByMedianIntensity(boolean medianIntensityFilter) {
-		this.medianIntensityFilter = medianIntensityFilter;
-	}
-
-	public boolean getFilterByMedianIntensity() {
-		return medianIntensityFilter;
-	}
-
-	public void setMedianIntensityLowerBound(int medianIntensityLowerBound) {
-		this.medianIntensityLowerBound = medianIntensityLowerBound;
-	}
-
-	public int getMedianIntensityLowerBound() {
-		return medianIntensityLowerBound;
-	}
-
-	public void setFit(boolean fit) {
-		this.fit = fit;
-	}
-
-	public boolean getFit() {
-		return fit;
-	}
-
-	public void setFitSecondOrder(boolean fitSecondOrder) {
-		this.fitSecondOrder = fitSecondOrder;
-	}
-
-	public boolean getFitSecondOrder() {
-		return fitSecondOrder;
-	}
-
-	public void setFitRadius(int fitRadius) {
-		this.fitRadius = fitRadius;
-	}
-
-	public int getFitRadius() {
-		return fitRadius;
+	/**
+	 * Sets what gives the length of a typical DNA drawn by the user in pixels, or
+	 * NaN if there is none. Called on another thread than the JavaFX one.
+	 */
+	public void setDrawnLength(final DoubleSupplier drawnLength) {
+		this.drawnLength = drawnLength;
 	}
 }

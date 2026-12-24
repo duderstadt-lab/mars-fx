@@ -35,6 +35,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 
 import de.mpg.biochem.mars.fx.bdv.DnaMolecule.DnaRecords;
 import de.mpg.biochem.mars.fx.bdv.DnaMolecule.DnaRoi;
@@ -268,6 +270,32 @@ class RoiManagerSection extends ImageSection {
 			reveal();
 			repaint();
 		});
+	}
+
+	/**
+	 * Length in pixels of the DNAs selected in the list, or else of those drawn on
+	 * this record, or NaN if there are none. The median, if there are several. Not
+	 * called from the JavaFX thread.
+	 */
+	double getDrawnLength() {
+		final FutureTask<Double> task = new FutureTask<>(() -> {
+			final double[] lengths = list.getItems().stream().filter(roi -> selected
+				.isEmpty() ? roi.getOrigin() == DnaRoi.Origin.DRAWN : selected.contains(
+					roi)).mapToDouble(roi -> roi.getSegment().getLength()).sorted()
+				.toArray();
+			return lengths.length == 0 ? Double.NaN : lengths[lengths.length / 2];
+		});
+		Platform.runLater(task);
+		try {
+			return task.get();
+		}
+		catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return Double.NaN;
+		}
+		catch (ExecutionException e) {
+			throw new IllegalStateException(e.getCause());
+		}
 	}
 
 	private void add(final DnaRoi roi) {
