@@ -113,6 +113,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Slider;
 import javafx.scene.control.Tooltip;
+import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.image.PixelBuffer;
 import javafx.scene.image.PixelFormat;
@@ -135,6 +136,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Rectangle;
+import javafx.scene.text.TextAlignment;
 import javafx.stage.Window;
 
 /**
@@ -220,6 +222,10 @@ public class MarsViewerFX extends BorderPane {
 	private final Label statsLabel;
 	private String lastStats = "";
 	private final Label messageLabel;
+	// Above the message if it is about an error.
+	private final ImageView messageRover = new ImageView();
+	private final Label messageHeading = new Label();
+	private final VBox messageBox;
 
 	// Text over the image, as in a BigDataViewer window.
 	private final Label timepointLabel = infoLabel();
@@ -375,10 +381,22 @@ public class MarsViewerFX extends BorderPane {
 		canvasPane.getChildren().addAll(overlayCanvas, statsLabel);
 
 		messageLabel = new Label();
-		messageLabel.setMouseTransparent(true);
-		messageLabel.setVisible(false);
 		messageLabel.setWrapText(true);
+		messageLabel.setTextAlignment(TextAlignment.CENTER);
 		messageLabel.setStyle("-fx-text-fill: #cccccc; -fx-font-size: 1.1em;");
+		messageHeading.setWrapText(true);
+		messageHeading.setTextAlignment(TextAlignment.CENTER);
+		messageHeading.setStyle(
+			"-fx-text-fill: #f5f5f5; -fx-font-size: 1.3em; -fx-font-weight: bold;");
+		messageRover.setPreserveRatio(true);
+		messageRover.setSmooth(true);
+		messageRover.setFitWidth(114);
+		messageBox = new VBox(12, messageRover, messageHeading, messageLabel);
+		messageBox.setAlignment(Pos.CENTER);
+		messageBox.setPadding(new Insets(20));
+		messageBox.setMaxWidth(640);
+		messageBox.setMouseTransparent(true);
+		messageBox.setVisible(false);
 
 		installInputHandlers();
 		final VBox positionBox = new VBox(2, timepointLabel, positionLabel,
@@ -388,7 +406,7 @@ public class MarsViewerFX extends BorderPane {
 		positionBox.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
 		final Insets infoMargin = new Insets(6);
 		viewPane = new StackPane(canvasPane, positionBox, titleLabel,
-			messageLabel);
+			messageBox);
 		titleLabel.setVisible(false);
 		StackPane.setAlignment(titleLabel, Pos.TOP_CENTER);
 		StackPane.setMargin(titleLabel, infoMargin);
@@ -503,8 +521,31 @@ public class MarsViewerFX extends BorderPane {
 			Platform.runLater(() -> setMessage(message));
 			return;
 		}
+		showMessage(null, message);
+	}
+
+	/**
+	 * Shows what went wrong centered over the image, below an unhappy rover, until
+	 * another message is set. May be called from any thread.
+	 */
+	public void setError(final String heading, final String details) {
+		if (!Platform.isFxApplicationThread()) {
+			Platform.runLater(() -> setError(heading, details));
+			return;
+		}
+		if (messageRover.getImage() == null) messageRover.setImage(new Image(
+			"de/mpg/biochem/mars/fx/images/RoverError.png"));
+		showMessage(heading, details);
+	}
+
+	private void showMessage(final String heading, final String message) {
+		for (Node node : new Node[] { messageRover, messageHeading }) {
+			node.setVisible(heading != null);
+			node.setManaged(heading != null);
+		}
+		messageHeading.setText(heading == null ? "" : heading);
 		messageLabel.setText(message == null ? "" : message);
-		messageLabel.setVisible(message != null);
+		messageBox.setVisible(message != null);
 	}
 
 	/** Sets the text shown at the top while there is an image, or "" for none. */

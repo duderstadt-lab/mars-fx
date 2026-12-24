@@ -67,6 +67,7 @@ import de.mpg.biochem.mars.fx.bdv.MarsBdvOverlay;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvSources;
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.bdv.SourceDisplaySettings;
+import de.mpg.biochem.mars.fx.bdv.SourceException;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.InterpolationMode;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.View;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
@@ -597,17 +598,41 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			// Anything not caught here would vanish in the executor and leave
 			// "Loading..." on screen.
 			catch (Throwable e) {
-				e.printStackTrace();
+				// A wrong address or no connection is not an error in the software.
+				if (!SourceException.isUnavailable(e)) e.printStackTrace();
 				Platform.runLater(() -> {
 					if (generation != loadGeneration.get()) return;
-					showNothing("Could not show the sources:\n" + (e
-						.getMessage() != null ? e.getMessage() : e.toString()));
+					showNothing(null);
+					viewer.setError("The images of this record could not be opened",
+						describeError(metadata.getUID(), e));
 					// Try again the next time the record is selected.
 					checkRecord = true;
 				});
 			}
 		});
 		return true;
+	}
+
+	/** Which record and source can't be shown, why, and what to do about it. */
+	private static String describeError(final String recordUID,
+		final Throwable error)
+	{
+		final StringBuilder text = new StringBuilder("Record: ").append(
+			recordUID);
+		if (error instanceof SourceException) {
+			final MarsBdvSource source = ((SourceException) error).getSource();
+			text.append("\nSource: ").append(source.getName());
+			if (source.getPath() != null && !source.getPath().isBlank()) text.append(
+				"\nAddress: ").append(source.getPath());
+			if (source.isN5() && source.getN5Dataset() != null) text.append(
+				"\nDataset: ").append(source.getN5Dataset());
+		}
+		text.append("\n\n").append(SourceException.getReason(error));
+		if (SourceException.isOffline(error)) text.append(
+			"\nCheck your network or VPN connection and the address in the Sources tab.");
+		else if (SourceException.isUnavailable(error)) text.append(
+			"\nCheck the address in the Sources tab.");
+		return text.toString();
 	}
 
 	/**

@@ -102,41 +102,56 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 	 * Loads the sources of a metadata record unless they are already cached.
 	 *
 	 * @param meta the metadata record.
-	 * @throws IOException if an N5 source cannot be opened. Nothing is cached
-	 *           for the record in that case.
+	 * @throws SourceException if a source cannot be opened. Nothing is cached for
+	 *           the record in that case.
 	 */
-	@SuppressWarnings("unchecked")
-	public synchronized void load(final MarsMetadata meta) throws IOException {
+	public synchronized void load(final MarsMetadata meta)
+		throws SourceException
+	{
 		if (viewSources.containsKey(meta.getUID())) return;
 
 		final List<Source<T>> sources = new ArrayList<>();
 		final List<Source<T>> sourcesForExport = new ArrayList<>();
 
 		for (MarsBdvSource marsSource : meta.getBdvSources()) {
-			if (marsSource.isN5()) {
-				if (useVolatile) {
-					final SharedN5Source<T> shared = sourceLoader.loadN5SharedSource(
-						marsSource, meta, sharedQueue);
-					// The viewer gets the volatile type of T.
-					sources.add((Source<T>) shared.getVolatileSource());
-					sourcesForExport.add(shared.getSource());
-				}
-				else {
-					final Source<T> source = sourceLoader.loadN5Source(marsSource, meta);
-					sources.add(source);
-					sourcesForExport.add(source);
-				}
-				syncSourceLoaderState(marsSource, meta);
+			try {
+				open(marsSource, meta, sources, sourcesForExport);
 			}
-			else {
-				final Source<T> source = loadAsSpimDataMinimal(marsSource, meta);
-				sources.add(source);
-				sourcesForExport.add(source);
+			catch (IOException | RuntimeException e) {
+				throw new SourceException(marsSource, e);
 			}
 		}
 
 		viewSources.put(meta.getUID(), sources);
 		exportSources.put(meta.getUID(), sourcesForExport);
+	}
+
+	@SuppressWarnings("unchecked")
+	private void open(final MarsBdvSource marsSource, final MarsMetadata meta,
+		final List<Source<T>> sources, final List<Source<T>> sourcesForExport)
+		throws IOException
+	{
+		if (marsSource.getPath() == null || marsSource.getPath().isBlank())
+			throw new IOException("The source has no address.");
+		if (!marsSource.isN5()) {
+			final Source<T> source = loadAsSpimDataMinimal(marsSource, meta);
+			sources.add(source);
+			sourcesForExport.add(source);
+			return;
+		}
+		if (useVolatile) {
+			final SharedN5Source<T> shared = sourceLoader.loadN5SharedSource(
+				marsSource, meta, sharedQueue);
+			// The viewer gets the volatile type of T.
+			sources.add((Source<T>) shared.getVolatileSource());
+			sourcesForExport.add(shared.getSource());
+		}
+		else {
+			final Source<T> source = sourceLoader.loadN5Source(marsSource, meta);
+			sources.add(source);
+			sourcesForExport.add(source);
+		}
+		syncSourceLoaderState(marsSource, meta);
 	}
 
 	/** True if the sources of the record with this UID are loaded. */
@@ -256,7 +271,7 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 	}
 
 	private Source<T> loadAsSpimDataMinimal(final MarsBdvSource source,
-		final MarsMetadata meta)
+		final MarsMetadata meta) throws IOException
 	{
 		SpimDataMinimal spimData;
 		try {
@@ -301,8 +316,7 @@ public class MarsBdvSources<T extends NumericType<T> & NativeType<T>> {
 			return spimSource;
 		}
 		catch (SpimDataException e) {
-			e.printStackTrace();
+			throw new IOException(e.getMessage(), e);
 		}
-		return null;
 	}
 }
