@@ -77,6 +77,7 @@ import de.mpg.biochem.mars.image.Peak;
 import de.mpg.biochem.mars.image.PeakTracker;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.metadata.MarsOMEMetadata;
+import de.mpg.biochem.mars.molecule.DnaMolecule;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.molecule.MoleculeArchive;
 import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
@@ -260,6 +261,11 @@ Initializable, Previewable, RegionCommand
 		//so they are reloaded the next time the command is opened.
 		saveInputs();
 		if (archive != null) {
+			final Molecule selected = bdvView.getSelectedMolecule();
+			if (selected == null || DnaMolecule.getDNASegment(selected) == null)
+				throw new IllegalStateException(
+					"The selected molecule has no DNA to add tracks to.");
+
 			List<int[]> excludeTimePoints = new ArrayList<int[]>();
 			if (excludeTimePointList.length() > 0) {
 				try {
@@ -324,8 +330,7 @@ Initializable, Previewable, RegionCommand
 			Molecule dnaMolecule = bdvView.getSelectedMolecule();
 			MarsTable dnaMoleculeTable = (replaceAllTracks) ? new MarsTable() : dnaMolecule.getTable();
 			
-			DNASegment dnaSegment = new DNASegment(dnaMolecule.getParameter("Dna_Top_X1"), dnaMolecule.getParameter("Dna_Top_Y1"),
-																						 dnaMolecule.getParameter("Dna_Bottom_X2"), dnaMolecule.getParameter("Dna_Bottom_Y2"));
+			DNASegment dnaSegment = DnaMolecule.getDNASegment(dnaMolecule);
 			
 			List<SingleMolecule> moleculesOnDNA = findMoleculesOnDna(
 				archive1PositionSearcher, tracksArchive, dnaSegment);
@@ -419,7 +424,7 @@ Initializable, Previewable, RegionCommand
 				}
 			}
 
-			// Distance from the DNA top END
+			// Distance from the start of the DNA
 			DoubleColumn dnaPositionColumn = new DoubleColumn(name + "_" + index +
 				"_Position_on_DNA");
 			for (int row = 0; row < rows; row++) {

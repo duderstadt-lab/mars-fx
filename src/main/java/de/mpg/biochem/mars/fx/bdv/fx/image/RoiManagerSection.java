@@ -37,11 +37,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.stream.Collectors;
+import java.util.stream.DoubleStream;
 
 import de.mpg.biochem.mars.fx.bdv.DnaMolecule.DnaRecords;
 import de.mpg.biochem.mars.fx.bdv.DnaMolecule.DnaRoi;
 import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
+import de.mpg.biochem.mars.image.DNASegment;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ChangeListener;
@@ -103,11 +106,10 @@ class RoiManagerSection extends ImageSection {
 	RoiManagerSection(final MarsImagePane pane) {
 		super(pane, TITLE);
 		tool = new DnaRoiTool(pane.loadedProperty()::get, list::getItems,
-			selected::contains, this::select, this::add, this::removeSelected,
-			this::repaint);
+			selected::contains, this::select, this::add, this::repaint);
 
 		drawButton = drawingButton("Draw DNAs",
-			"Draw DNAs on the image and list them in the ROI Manager");
+			"Draw DNAs on the image and list them in the ROI Manager. The filled circle is the start, the empty one the end.");
 		drawButton.setMaxWidth(Double.MAX_VALUE);
 		drawButton.selectedProperty().addListener((ob, o, on) -> {
 			if (on) startDrawing();
@@ -138,10 +140,7 @@ class RoiManagerSection extends ImageSection {
 				repaint();
 			});
 		list.setOnKeyPressed(e -> {
-			if (e.getCode() != KeyCode.DELETE && e
-				.getCode() != KeyCode.BACK_SPACE) return;
-			removeSelected();
-			e.consume();
+			if (keyPressed(e.getCode())) e.consume();
 		});
 
 		final Button remove = new Button("Remove");
@@ -273,29 +272,43 @@ class RoiManagerSection extends ImageSection {
 	}
 
 	/**
-	 * Length in pixels of the DNAs selected in the list, or else of those drawn on
-	 * this record, or NaN if there are none. The median, if there are several. Not
-	 * called from the JavaFX thread.
+	 * A DNA with the median length and angle of those selected in the list, or
+	 * else of those drawn on this record, or null if there are none. Not called
+	 * from the JavaFX thread.
 	 */
-	double getDrawnLength() {
-		final FutureTask<Double> task = new FutureTask<>(() -> {
-			final double[] lengths = list.getItems().stream().filter(roi -> selected
-				.isEmpty() ? roi.getOrigin() == DnaRoi.Origin.DRAWN : selected.contains(
-					roi)).mapToDouble(roi -> roi.getSegment().getLength()).sorted()
-				.toArray();
-			return lengths.length == 0 ? Double.NaN : lengths[lengths.length / 2];
-		});
+	DNASegment getDrawnDna() {
+		final FutureTask<DNASegment> task = new FutureTask<>(() -> getTypical(list
+			.getItems().stream().filter(roi -> selected.isEmpty() ? roi
+				.getOrigin() == DnaRoi.Origin.DRAWN : selected.contains(roi)).map(
+					DnaRoi::getSegment).collect(Collectors.toList())));
 		Platform.runLater(task);
 		try {
 			return task.get();
 		}
 		catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
-			return Double.NaN;
+			return null;
 		}
 		catch (ExecutionException e) {
 			throw new IllegalStateException(e.getCause());
 		}
+	}
+
+	private static DNASegment getTypical(final List<DNASegment> dnas) {
+		if (dnas.isEmpty()) return null;
+		final double length = median(dnas.stream().mapToDouble(
+			DNASegment::getLength));
+		// From the first one, since 359 and 1 degrees are close.
+		final double first = dnas.get(0).getAngle();
+		final double angle = Math.toRadians(first + median(dnas.stream()
+			.mapToDouble(dna -> Math.IEEEremainder(dna.getAngle() - first, 360))));
+		return new DNASegment(0, 0, length * Math.cos(angle), length * Math.sin(
+			angle));
+	}
+
+	private static double median(final DoubleStream values) {
+		final double[] sorted = values.sorted().toArray();
+		return sorted[sorted.length / 2];
 	}
 
 	private void add(final DnaRoi roi) {
@@ -309,6 +322,15 @@ class RoiManagerSection extends ImageSection {
 		if (roi == null) return;
 		list.getSelectionModel().select(roi);
 		list.scrollTo(roi);
+	}
+
+	/** Removes the selected DNAs, in the drawing mode or not. */
+	@Override
+	protected boolean keyPressed(final KeyCode key) {
+		if (selected.isEmpty() || key != KeyCode.DELETE &&
+			key != KeyCode.BACK_SPACE) return false;
+		removeSelected();
+		return true;
 	}
 
 	private void removeSelected() {
@@ -351,7 +373,7 @@ class RoiManagerSection extends ImageSection {
 		final Button done = new Button("Done");
 		done.setOnAction(e -> drawButton.setSelected(false));
 		hideHint = pane.getViewer().setMouseTool(tool,
-			"Drawing mode: drag from one end of a DNA to the other. Drag the circles to edit, press delete to remove.",
+			"Drawing mode: drag from the start of a DNA to its end. The start has a filled circle. Drag the circles to edit, press delete to remove.",
 			done);
 		// So that the delete key works at once.
 		pane.getViewer().focusImage();
@@ -362,7 +384,10 @@ class RoiManagerSection extends ImageSection {
 		tool.cancel();
 		if (hideHint != null) hideHint.run();
 		hideHint = null;
-		if (!disposed) repaint();
+		if (disposed) return;
+		repaint();
+		// So that the delete key still works.
+		pane.getViewer().focusImage();
 	}
 
 	private void createMolecules() {

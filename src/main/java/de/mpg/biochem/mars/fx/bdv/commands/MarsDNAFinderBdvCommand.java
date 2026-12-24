@@ -37,7 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
-import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
 
 import net.imagej.ops.OpService;
 import net.imglib2.Interval;
@@ -72,10 +72,10 @@ import de.mpg.biochem.mars.image.DNAFinder;
 import de.mpg.biochem.mars.image.DNASegment;
 
 /**
- * Finds the location of vertically aligned DNA molecules within the specified
- * length range. Calculates the vertical gradient of the image and applies a DoG
- * filter. Then a search for pairs of positive and negative peaks is conducted.
- * Vertically aligned pairs within the range provided that have signal all the
+ * Finds the location of DNA molecules that are aligned in one direction, by
+ * default vertically, within the specified length range. Calculates the gradient
+ * of the image in this direction and applies a DoG filter. Then a search for
+ * pairs of positive and negative peaks is conducted. Aligned pairs within the range provided that have signal all the
  * way between them are considered DNA molecules. The ends are fit with subpixel
  * accuracy. The DNAs are added to the ROI Manager, where they can be edited.
  *
@@ -106,8 +106,8 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	// Gets the UID of the metadata record and the DNAs found on it.
 	private BiConsumer<String, List<DnaRoi>> receiver;
 
-	// The length of a typical DNA drawn by the user, or NaN.
-	private DoubleSupplier drawnLength = () -> Double.NaN;
+	// A typical DNA drawn by the user, or null.
+	private Supplier<DNASegment> drawnDna = () -> null;
 
 	/**
 	 * INPUT SETTINGS
@@ -119,7 +119,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 
 	@Parameter(visibility = ItemVisibility.MESSAGE,
 		style = "group:Input, align:center", persist = false)
-	private String inputDetails = "Images with Y-axis aligned DNA molecules";
+	private String inputDetails = "Images with DNA molecules aligned in one direction";
 
 	@Parameter(visibility = ItemVisibility.MESSAGE, style = "image, group:Input",
 		persist = false)
@@ -148,11 +148,16 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	@Parameter(label = "DNA length (pixels)", min = "1", style = "group:Find")
 	private int optimalDNALength = 38;
 
-	@Parameter(label = "Use length of drawn DNA",
-		description = "Uses the length of the DNA selected in the ROI Manager, or else of those that were drawn",
-		style = "group:Find, align:center", callback = "useDrawnLength",
+	@Parameter(label = "Angle (degrees)", min = "0", max = "360",
+		description = "Direction from the start to the end of the DNAs: 0 is right, 90 is down, 180 is left, 270 is up",
+		style = "group:Find")
+	private double angle = 90;
+
+	@Parameter(label = "Use length and angle of drawn DNA",
+		description = "Uses those of the DNA selected in the ROI Manager, or else of the ones that were drawn",
+		style = "group:Find, align:center", callback = "useDrawnDna",
 		persist = false)
-	private Button drawnLengthButton;
+	private Button drawnDnaButton;
 
 	@Parameter(label = "Length tolerance (pixels)", min = "0",
 		description = "DNAs can be this much shorter or longer",
@@ -177,7 +182,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	private String advancedGroup = "Advanced";
 
 	@Parameter(label = "Maximum tilt (pixels)", min = "0",
-		description = "Largest difference in X between the ends of a DNA",
+		description = "How far the ends of a DNA can deviate to the side of its direction",
 		style = "group:Advanced")
 	private int maximumTilt = 3;
 
@@ -262,6 +267,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		
 		final AffineTransform3D bdvSourceTransform = new AffineTransform3D();
 		bdvSource.getSourceTransform(t, 0, bdvSourceTransform);
+		dnaFinder.setAngle(toSourceAngle(angle, bdvSourceTransform));
 		
 		Interval localInterval = BdvSourceIntervals.globalToSource(interval, bdvSourceTransform, img);
 		if (Intervals.isEmpty(localInterval)) return new ArrayList<DNASegment>();
@@ -288,6 +294,17 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		return dnas;
 	}
 	
+
+	/** The angle in the source, which can be rotated or mirrored in the view. */
+	private static double toSourceAngle(final double angle,
+		final AffineTransform3D sourceTransform)
+	{
+		final double[] start = new double[3], end = new double[3];
+		sourceTransform.applyInverse(start, new double[3]);
+		sourceTransform.applyInverse(end, new double[] { Math.cos(Math.toRadians(
+			angle)), Math.sin(Math.toRadians(angle)), 0 });
+		return new DNASegment(start[0], start[1], end[0], end[1]).getAngle();
+	}
 
 	@Override
 	public void preview() {
@@ -333,12 +350,13 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		regionSelector.start(bdvView, (selected, wholeImage) -> interval = selected);
 	}
 	
-	/** Called when the button below the DNA length is pressed. */
-	protected void useDrawnLength() {
-		final double length = drawnLength.getAsDouble();
-		if (Double.isNaN(length)) throw new IllegalStateException(
+	/** Called when the button below the angle is pressed. */
+	protected void useDrawnDna() {
+		final DNASegment drawn = drawnDna.get();
+		if (drawn == null) throw new IllegalStateException(
 			"There is no drawn DNA. Draw a typical one with Draw DNAs first, or select one in the ROI Manager.");
-		optimalDNALength = (int) Math.max(1, Math.round(length));
+		optimalDNALength = (int) Math.max(1, Math.round(drawn.getLength()));
+		angle = Math.round(drawn.getAngle() * 10) / 10.0;
 		preview();
 	}
 
@@ -349,7 +367,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		final List<DNASegment> found = segments;
 		final List<DnaRoi> rois = new ArrayList<>();
 		final DnaRoi.Origin origin = new DnaRoi.Origin(getInfo().getLabel(),
-			"Bdv DNA Finder", describeInputs());
+			describeInputs());
 		if (found != null) for (DNASegment dna : found)
 			if (!Double.isNaN(dna.getX1() + dna.getY1() + dna.getX2() + dna.getY2()))
 				rois.add(new DnaRoi(dna, origin));
@@ -376,6 +394,7 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 		inputs.put("Minimum distance", String.valueOf(minimumDistance));
 		inputs.put("Optimal DNA length", String.valueOf(
 			optimalDNALength));
+		inputs.put("Angle", String.valueOf(angle));
 		inputs.put("DNA end search radius Y", String.valueOf(
 			yDNAEndSearchRadius));
 		inputs.put("Maximum tilt", String.valueOf(maximumTilt));
@@ -468,10 +487,11 @@ public class MarsDNAFinderBdvCommand extends InteractiveCommand implements Comma
 	}
 
 	/**
-	 * Sets what gives the length of a typical DNA drawn by the user in pixels, or
-	 * NaN if there is none. Called on another thread than the JavaFX one.
+	 * Sets what gives a typical DNA drawn by the user, whose length and angle can
+	 * be used, or null if there is none. Called on another thread than the JavaFX
+	 * one.
 	 */
-	public void setDrawnLength(final DoubleSupplier drawnLength) {
-		this.drawnLength = drawnLength;
+	public void setDrawnDna(final Supplier<DNASegment> drawnDna) {
+		this.drawnDna = drawnDna;
 	}
 }

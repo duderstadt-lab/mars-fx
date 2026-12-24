@@ -57,6 +57,7 @@ import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.input.KeyCode;
 import javafx.scene.paint.Color;
 
 /**
@@ -133,6 +134,14 @@ public abstract class ImageSection {
 		final double x, final double y)
 	{
 		return null;
+	}
+
+	/**
+	 * Called for keys pressed on the image, unless the drawing tool used them.
+	 * Returns true to use the key.
+	 */
+	protected boolean keyPressed(final KeyCode key) {
+		return false;
 	}
 
 	/**

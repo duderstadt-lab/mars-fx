@@ -38,6 +38,8 @@ import org.scijava.module.Module;
 
 import de.mpg.biochem.mars.fx.bdv.MarsBdvView;
 import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
+import de.mpg.biochem.mars.image.DNASegment;
+import de.mpg.biochem.mars.molecule.DnaMolecule;
 import de.mpg.biochem.mars.molecule.Molecule;
 import net.imglib2.FinalRealInterval;
 import net.imglib2.Interval;
@@ -268,15 +270,9 @@ public final class RegionSelector {
 	private static double[] getDnaCenter(final MarsBdvView view) {
 		final Molecule molecule = view.getSelectedMolecule();
 		if (molecule == null) return null;
-		final double[] ends = new double[4];
-		final String[] names = { "Dna_Top_X1", "Dna_Top_Y1", "Dna_Bottom_X2",
-			"Dna_Bottom_Y2" };
-		for (int i = 0; i < ends.length; i++) {
-			if (!molecule.hasParameter(names[i])) return null;
-			ends[i] = molecule.getParameter(names[i]);
-			if (Double.isNaN(ends[i])) return null;
-		}
-		return new double[] { (ends[0] + ends[2]) / 2, (ends[1] + ends[3]) / 2 };
+		final DNASegment dna = DnaMolecule.getDNASegment(molecule);
+		return dna == null ? null : new double[] { dna.getXCenter(), dna
+			.getYCenter() };
 	}
 
 	/**

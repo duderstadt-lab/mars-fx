@@ -43,6 +43,7 @@ import java.util.stream.Collectors;
 import org.controlsfx.control.SearchableComboBox;
 
 import de.mpg.biochem.mars.image.DNASegment;
+import de.mpg.biochem.mars.molecule.DnaMolecule;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.table.MarsTable;
 import javafx.geometry.Bounds;
@@ -116,16 +117,16 @@ class DnaLocationSection extends
 
 	DnaLocationSection(final MarsImagePane pane) {
 		super(pane,
-			"Show all DNAs of this record. They are always shown while none is selected.",
+			"Show all DNAs of this record and their tracks, not only the selected one. They are always shown while none is selected.",
 			"One color, or a color for each DNA from a lookup table. glasbey gives the most distinct colors.");
-		showDna = checkBox("showDna", "Show", true, this::refresh);
+		showDna = checkBox("showDna", "Show lines", true, this::refresh);
 		showDna.setTooltip(new Tooltip("Draw a line along each DNA"));
 		showLabel = checkBox("showLabel", "Labels", true, this::refresh);
 		showLabel.setTooltip(new Tooltip(
 			"Write the start of the UID next to each DNA"));
 		thickness = numberField("thickness", 2, this::repaint);
 
-		showTracks = checkBox("showTracks", "Show", false, this::refresh);
+		showTracks = checkBox("showTracks", "Show tracks", false, this::refresh);
 		showTracks.setTooltip(new Tooltip(
 			"Draw the path of each track on the DNAs and a circle where it is in the timepoint shown"));
 		updateSources();
@@ -147,6 +148,7 @@ class DnaLocationSection extends
 
 		wideRow(grid, heading("DNA"));
 		grid.addRow(grid.getRowCount(), showDna, showLabel);
+		// Also for the tracks.
 		wideRow(grid, all);
 		row(grid, "Color", colors.getNode());
 		row(grid, "Thickness", thickness);
@@ -236,7 +238,7 @@ class DnaLocationSection extends
 	/** The middle of the DNA, or else of its tracks, or null. */
 	@Override
 	protected double[] getPosition(final Molecule molecule) {
-		final DNASegment dna = getSegment(molecule);
+		final DNASegment dna = DnaMolecule.getDNASegment(molecule);
 		if (dna != null) return new double[] { (dna.getX1() + dna.getX2()) / 2, (dna
 			.getY1() + dna.getY2()) / 2 };
 		for (String name : findTracks(molecule.getTable(), ALL_SOURCES)) {
@@ -248,22 +250,6 @@ class DnaLocationSection extends
 			if (!Double.isNaN(x + y)) return new double[] { x, y };
 		}
 		return null;
-	}
-
-	/** The DNA of a molecule, or null if it has none. */
-	private static DNASegment getSegment(final Molecule molecule) {
-		final DNASegment segment = new DNASegment(parameter(molecule,
-			"Dna_Top_X1"), parameter(molecule, "Dna_Top_Y1"), parameter(molecule,
-				"Dna_Bottom_X2"), parameter(molecule, "Dna_Bottom_Y2"));
-		return Double.isNaN(segment.getX1() + segment.getY1() + segment.getX2() +
-			segment.getY2()) ? null : segment;
-	}
-
-	private static double parameter(final Molecule molecule,
-		final String name)
-	{
-		return molecule.hasParameter(name) ? molecule.getParameter(name)
-			: Double.NaN;
 	}
 
 	/** Names of the tracks of a source, as the columns start. */
@@ -312,7 +298,7 @@ class DnaLocationSection extends
 		return molecule -> {
 			final Dna dna = new Dna();
 			dna.uid = molecule.getUID();
-			dna.segment = getSegment(molecule);
+			dna.segment = DnaMolecule.getDNASegment(molecule);
 			final MarsTable table = molecule.getTable();
 			if (tracks != null) for (String name : findTracks(table, tracks)) {
 				final String suffix = findSuffix(table, name, driftChoice,

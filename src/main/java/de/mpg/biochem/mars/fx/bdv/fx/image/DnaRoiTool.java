@@ -44,12 +44,11 @@ import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay;
 import de.mpg.biochem.mars.image.DNASegment;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.input.KeyCode;
 import javafx.scene.paint.Color;
 
 /**
- * Shows the DNAs of the ROI Manager as lines with a circle at each end. While
- * drawing, dragging on the image makes a new one, dragging a circle moves that
+ * Shows the DNAs of the ROI Manager as lines with a circle at each end, filled at
+ * the start. While drawing, dragging on the image makes a new one, dragging a circle moves that
  * end and dragging a line moves all of it.
  */
 class DnaRoiTool implements ViewerOverlay, ViewerMouseTool {
@@ -66,7 +65,6 @@ class DnaRoiTool implements ViewerOverlay, ViewerMouseTool {
 	private final Predicate<DnaRoi> selected;
 	private final Consumer<DnaRoi> select;
 	private final Consumer<DnaRoi> add;
-	private final Runnable remove;
 	private final Runnable changed;
 	private Function<DnaRoi, Color> color = roi -> Color.WHITE;
 	private DoubleSupplier thickness = () -> 1;
@@ -85,19 +83,17 @@ class DnaRoiTool implements ViewerOverlay, ViewerMouseTool {
 	 * @param selected whether a DNA is selected.
 	 * @param select selects only this DNA, or none if it is null.
 	 * @param add adds a new DNA to the list.
-	 * @param remove removes the selected DNAs.
 	 * @param changed draws the overlay again.
 	 */
 	DnaRoiTool(final BooleanSupplier ready, final Supplier<List<DnaRoi>> rois,
 		final Predicate<DnaRoi> selected, final Consumer<DnaRoi> select,
-		final Consumer<DnaRoi> add, final Runnable remove, final Runnable changed)
+		final Consumer<DnaRoi> add, final Runnable changed)
 	{
 		this.ready = ready;
 		this.rois = rois;
 		this.selected = selected;
 		this.select = select;
 		this.add = add;
-		this.remove = remove;
 		this.changed = changed;
 	}
 
@@ -112,13 +108,6 @@ class DnaRoiTool implements ViewerOverlay, ViewerMouseTool {
 	{
 		this.color = color;
 		this.thickness = thickness;
-	}
-
-	@Override
-	public boolean keyPressed(final KeyCode key) {
-		if (key != KeyCode.DELETE && key != KeyCode.BACK_SPACE) return false;
-		remove.run();
-		return true;
 	}
 
 	/** True if this DNA is being drawn. */
@@ -284,6 +273,9 @@ class DnaRoiTool implements ViewerOverlay, ViewerMouseTool {
 			final double dy = (y2 - y1) / length * radius;
 			gc.strokeLine(x1 + dx, y1 + dy, x2 - dx, y2 - dy);
 		}
+		// Filled, to see where the DNA starts.
+		gc.setFill(color.apply(roi));
+		gc.fillOval(x1 - radius, y1 - radius, 2 * radius, 2 * radius);
 		gc.strokeOval(x1 - radius, y1 - radius, 2 * radius, 2 * radius);
 		gc.strokeOval(x2 - radius, y2 - radius, 2 * radius, 2 * radius);
 	}

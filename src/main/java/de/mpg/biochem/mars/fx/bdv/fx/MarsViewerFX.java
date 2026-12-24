@@ -45,6 +45,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import net.imglib2.img.Img;
 import net.imglib2.img.array.ArrayImgs;
@@ -254,6 +255,7 @@ public class MarsViewerFX extends BorderPane {
 	private ViewerMouseTool mouseTool;
 	private boolean mouseToolActive = false;
 	private ViewerClickFinder clickFinder;
+	private Predicate<KeyCode> keyHandler;
 	// The left button was pressed while there was no mouse tool.
 	private boolean pressedOnImage = false;
 	private Runnable cancelRegionSelection;
@@ -1292,6 +1294,14 @@ public class MarsViewerFX extends BorderPane {
 		clickFinder = finder;
 	}
 
+	/**
+	 * Sets what gets keys pressed on the image that the mouse tool did not use, or
+	 * null for none. It returns true to use the key.
+	 */
+	public void setKeyHandler(final Predicate<KeyCode> handler) {
+		keyHandler = handler;
+	}
+
 	private Runnable findClick(final MouseEvent e) {
 		return clickFinder == null || mouseTool != null || disposed || state
 			.getSources().isEmpty() ? null : clickFinder.find(overlayPosition(), e
@@ -1625,8 +1635,9 @@ public class MarsViewerFX extends BorderPane {
 		});
 
 		canvasPane.addEventHandler(KeyEvent.KEY_PRESSED, e -> {
-			if (mouseTool != null && mouseTool.keyPressed(e.getCode()) || handleKey(
-				e)) e.consume();
+			if (mouseTool != null && mouseTool.keyPressed(e.getCode()) ||
+				keyHandler != null && keyHandler.test(e.getCode()) || handleKey(e)) e
+					.consume();
 		});
 	}
 

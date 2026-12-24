@@ -711,6 +711,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		});
 		viewer.setRendering(rendering);
 		viewer.setClickFinder(this::findClick);
+		viewer.setKeyHandler(key -> loaded.get() && sections.stream().anyMatch(
+			section -> section.keyPressed(key)));
 		viewer.setCommandOverlaysVisible(false);
 		setCenter(viewerPane);
 

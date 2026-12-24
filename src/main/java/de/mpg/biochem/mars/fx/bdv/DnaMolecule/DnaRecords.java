@@ -36,8 +36,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
-import de.mpg.biochem.mars.image.DNASegment;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
+import de.mpg.biochem.mars.molecule.DnaMolecule;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.molecule.MoleculeArchive;
 import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
@@ -52,7 +52,7 @@ public final class DnaRecords {
 
 	/**
 	 * Creates a molecule for each DNA, logs them in the metadata record and
-	 * selects the last one. The end with the smaller Y becomes the top.
+	 * selects the last one.
 	 *
 	 * @param archive where to add the molecules.
 	 * @param metaUID the metadata record of the DNAs.
@@ -72,15 +72,7 @@ public final class DnaRecords {
 				new MarsTable("table"));
 			molecule.setMetadataUID(metaUID);
 			molecule.setImage(metadata.getImage(0).getImageID());
-			final DNASegment dna = roi.getSegment();
-			final boolean upward = dna.getY1() > dna.getY2();
-			molecule.setParameter("Dna_Top_X1", upward ? dna.getX2() : dna.getX1());
-			molecule.setParameter("Dna_Top_Y1", upward ? dna.getY2() : dna.getY1());
-			molecule.setParameter("Dna_Bottom_X2", upward ? dna.getX1() : dna
-				.getX2());
-			molecule.setParameter("Dna_Bottom_Y2", upward ? dna.getY1() : dna
-				.getY2());
-			if (roi.getOrigin().tag != null) molecule.addTag(roi.getOrigin().tag);
+			DnaMolecule.setDNASegment(molecule, roi.getSegment());
 			archive.put(molecule);
 			byOrigin.computeIfAbsent(roi.getOrigin(), o -> new ArrayList<>()).add(
 				roi);

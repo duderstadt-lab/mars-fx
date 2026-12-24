@@ -42,27 +42,24 @@ import de.mpg.biochem.mars.util.MarsMath;
  */
 public final class DnaRoi {
 
-	/** How DNAs were made, for the log and the tag of their molecules. */
+	/** How DNAs were made, for the log. */
 	public static final class Origin {
 
 		/** DNAs drawn by hand. */
 		public static final Origin DRAWN = new Origin("Bdv Drawn DNA",
-			null, Collections.emptyMap());
+			Collections.emptyMap());
 
 		final String title;
-		final String tag;
 		final Map<String, String> parameters;
 
 		/**
 		 * @param title title of the entry in the log of the metadata record.
-		 * @param tag added to the molecules, or null for none.
 		 * @param parameters settings to log.
 		 */
-		public Origin(final String title, final String tag,
+		public Origin(final String title,
 			final Map<String, String> parameters)
 		{
 			this.title = title;
-			this.tag = tag;
 			this.parameters = new LinkedHashMap<>(parameters);
 		}
 	}
@@ -81,7 +78,7 @@ public final class DnaRoi {
 		return uid;
 	}
 
-	/** Its ends, in global (image) coordinates. */
+	/** From its start to its end, in global (image) coordinates. */
 	public DNASegment getSegment() {
 		return segment;
 	}

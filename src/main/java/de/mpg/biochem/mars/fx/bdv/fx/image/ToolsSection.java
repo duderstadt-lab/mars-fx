@@ -90,7 +90,7 @@ class ToolsSection extends ImageSection {
 				MarsDNAFinderBdvCommand::new, command -> {
 					command.setBdvView(pane);
 					command.setReceiver(rois::addFound);
-					command.setDrawnLength(rois::getDrawnLength);
+					command.setDrawnDna(rois::getDrawnDna);
 				}));
 			add(rois.getDrawButton());
 			add(moleculeCommandButton("Add Track",
