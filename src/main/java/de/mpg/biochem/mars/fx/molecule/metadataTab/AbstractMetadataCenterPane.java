@@ -77,6 +77,11 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 	protected Tab imageTab;
 	protected MarsImagePane imagePane;
 
+	private static final String SEVERAL_SELECTED =
+		"Several metadata records are selected.\nSelect one to see it.";
+
+	private boolean severalSelected = false;
+
 	protected HashSet<String> refreshedTabs;
 
 	protected I marsMetadata;
@@ -189,7 +194,20 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 	public void showImage() {
 		if (!isImageVisible()) return;
 		imagePane.showIn(imageTab);
-		imagePane.showMetadata(marsMetadata);
+		showRecordImage();
+	}
+
+	private void showRecordImage() {
+		if (severalSelected) imagePane.showNone(SEVERAL_SELECTED);
+		else imagePane.showMetadata(marsMetadata);
+	}
+
+	/**
+	 * Set before telling this that no record is selected if the reason is that
+	 * there are several.
+	 */
+	public void setSeveralSelected(final boolean severalSelected) {
+		this.severalSelected = severalSelected;
 	}
 
 	public void refreshSelectedTab() {
@@ -198,8 +216,7 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 
 		// Only loads what changed, for example if the Bdv sources were edited.
 		// Unless it shows the molecule selected in the other tab.
-		if (isImageVisible() && imagePane.isIn(imageTab)) imagePane.showMetadata(
-			marsMetadata);
+		if (isImageVisible() && imagePane.isIn(imageTab)) showRecordImage();
 		if (selectedTab.equals(imageTab)) return;
 
 		// Tab has already been refreshed
@@ -222,7 +239,6 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 	}
 
 	protected void loadOMEMetadata() {
-		if (marsMetadata == null) return;
 		OMEView.fill(marsMetadata);
 	}
 
@@ -254,8 +270,7 @@ public abstract class AbstractMetadataCenterPane<I extends MarsMetadata> extends
 	}
 
 	protected void loadLog() {
-		if (marsMetadata != null)
-			logPane.setMarkdown(marsMetadata.getLog());
+		logPane.setMarkdown(marsMetadata == null ? "" : marsMetadata.getLog());
 	}
 
 	@SuppressWarnings("unchecked")

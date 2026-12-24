@@ -93,6 +93,7 @@ import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.event.MoleculeArchiveUnlockEvent;
 import de.mpg.biochem.mars.fx.event.MoleculeParametersChangedEvent;
 import de.mpg.biochem.mars.fx.event.MoleculeTagsChangedEvent;
+import de.mpg.biochem.mars.fx.event.RecordsDeletedEvent;
 import de.mpg.biochem.mars.fx.event.RefreshMetadataEvent;
 import de.mpg.biochem.mars.fx.event.RefreshMetadataPropertiesEvent;
 import de.mpg.biochem.mars.fx.event.RefreshMoleculeEvent;
@@ -420,6 +421,8 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 		});
 		getNode().addEventFilter(DashboardChangedEvent.DASHBOARD_CHANGED,
 			markDirty::handle);
+		getNode().addEventFilter(RecordsDeletedEvent.RECORDS_DELETED,
+			markDirty::handle);
 
 		// Colors, LUTs and display ranges of the image.
 		imagePane.addSourceSettingsEditListener(() -> dirty.set(true));
@@ -637,6 +640,7 @@ public abstract class AbstractMoleculeArchiveFxFrame<I extends MarsMetadataTab<?
 				else if (tabsContainer.getSelectionModel()
 					.getSelectedItem() == imageMetadataTab.getTab())
 				{
+					if (imageMetadataTab.getSelectedMetadata() == null) return;
 					imageMetadataTab.getSelectedMetadata().addTag(hotKeyEntry.getTag());
 					imageMetadataTab.fireEvent(new RefreshMetadataPropertiesEvent());
 					imageMetadataTab.fireEvent(new MetadataTagsChangedEvent(

@@ -30,7 +30,10 @@
 package de.mpg.biochem.mars.fx.molecule;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.controlsfx.control.textfield.CustomTextField;
 import org.scijava.Context;
@@ -44,6 +47,8 @@ import de.mpg.biochem.mars.fx.event.InitializeMoleculeArchiveEvent;
 import de.mpg.biochem.mars.fx.event.MetadataEvent;
 import de.mpg.biochem.mars.fx.event.MetadataSelectionChangedEvent;
 import de.mpg.biochem.mars.fx.event.MoleculeArchiveEvent;
+import de.mpg.biochem.mars.fx.event.RecordsDeletedEvent;
+import de.mpg.biochem.mars.fx.event.RunMoleculeArchiveTaskEvent;
 import de.mpg.biochem.mars.fx.molecule.metadataTab.MetadataSubPane;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.JsonConvertibleRecord;
@@ -53,9 +58,8 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
 import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectWrapper;
-import javafx.beans.value.ChangeListener;
-import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
+import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
 import javafx.event.EventHandler;
@@ -88,7 +92,15 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 	protected FilteredList<MetaIndexRow> filteredData;
 	
 
-	protected ChangeListener<MetaIndexRow> metaIndexTableListener;
+	// True while the list is rebuilt, which must not load records.
+	private boolean updatingTable = false;
+
+	private boolean severalSelected = false;
+
+	// Selected once the records being deleted are gone.
+	private String nextUID;
+
+	private boolean locked = false;
 
 	protected double propertiesDividerPostion = 0.87f;
 
@@ -186,32 +198,13 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 		TagsColumn.setSortable(false);
 		metaIndexTable.getColumns().add(TagsColumn);
 
-		metaIndexTableListener = new ChangeListener<MetaIndexRow>() {
-
-			public void changed(ObservableValue<? extends MetaIndexRow> observable,
-				MetaIndexRow oldMetaIndexRow, MetaIndexRow newMetaIndexRow)
-			{
-				// Need to save the current record when we change in the case the
-				// virtual storage.
-				saveCurrentRecord();
-
-				if (newMetaIndexRow != null) {
-					marsMetadata = (I) archive.getMetadata(newMetaIndexRow.getUID());
-
-					// Update center pane and properties pane.
-					metadataCenterPane.getNode().fireEvent(
-						new MetadataSelectionChangedEvent(marsMetadata));
-					metadataPropertiesPane.getNode().fireEvent(
-						new MetadataSelectionChangedEvent(marsMetadata));
-					Platform.runLater(() -> {
-						metaIndexTable.requestFocus();
-					});
-				}
-			}
-		};
-
-		metaIndexTable.getSelectionModel().selectedItemProperty().addListener(
-			metaIndexTableListener);
+		RecordTables.setUp(metaIndexTable, this::deleteSelected);
+		// Both are needed: the first does not change if one of two records selected
+		// is deselected, the second is told late.
+		metaIndexTable.getSelectionModel().selectedItemProperty().addListener((
+			observable, oldRow, newRow) -> selectionChanged());
+		metaIndexTable.getSelectionModel().getSelectedItems().addListener(
+			(ListChangeListener<MetaIndexRow>) change -> selectionChanged());
 
 		filteredData = new FilteredList<>(metaRowList, p -> true);
 
@@ -222,6 +215,8 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 		filterField.setRight(nOfHitCountLabel);
 		filterField.getStyleClass().add("find");
 		filterField.textProperty().addListener((observable, oldValue, newValue) -> {
+			// The rows selected may disappear, and the table would take the focus.
+			metaIndexTable.getSelectionModel().clearSelection();
 			filteredData.setPredicate(metaIndexRow -> {
 				// If filter text is empty, display everything.
 				if (newValue == null || newValue.isEmpty()) {
@@ -257,6 +252,92 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 		borderPane.setCenter(metaIndexTable);
 
 		return borderPane;
+	}
+
+	/**
+	 * Shows the record selected, or none if there are several. The last one shown
+	 * is kept if nothing is selected, for example while searching.
+	 */
+	private void selectionChanged() {
+		if (updatingTable || archive == null) return;
+		final List<MetaIndexRow> selected = metaIndexTable.getSelectionModel()
+			.getSelectedItems();
+		if (selected.size() == 1 && selected.get(0) != null) showMetadata(selected
+			.get(0).getUID());
+		else if (selected.size() > 1) showSeveralSelected();
+		else {
+			saveCurrentRecord();
+			if (severalSelected) {
+				setSeveralSelected(false);
+				fireSelectionChanged();
+			}
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private void showMetadata(final String UID) {
+		if (marsMetadata != null && marsMetadata.getUID().equals(UID)) return;
+		// Need to save the current record when we change in the case the
+		// virtual storage.
+		saveCurrentRecord();
+		marsMetadata = (I) archive.getMetadata(UID);
+		setSeveralSelected(false);
+		fireSelectionChanged();
+		Platform.runLater(() -> metaIndexTable.requestFocus());
+	}
+
+	private void showSeveralSelected() {
+		if (severalSelected) return;
+		saveCurrentRecord();
+		marsMetadata = null;
+		setSeveralSelected(true);
+		fireSelectionChanged();
+	}
+
+	private void setSeveralSelected(final boolean severalSelected) {
+		this.severalSelected = severalSelected;
+		if (metadataCenterPane instanceof AbstractMetadataCenterPane)
+			((AbstractMetadataCenterPane<?>) metadataCenterPane).setSeveralSelected(
+				severalSelected);
+	}
+
+	/** Update center pane and properties pane. */
+	private void fireSelectionChanged() {
+		metadataCenterPane.fireEvent(new MetadataSelectionChangedEvent(
+			marsMetadata));
+		metadataPropertiesPane.fireEvent(new MetadataSelectionChangedEvent(
+			marsMetadata));
+	}
+
+	/** Deletes the records selected in the list if the user confirms it. */
+	private void deleteSelected() {
+		if (archive == null || locked) return;
+		final Set<String> uids = new LinkedHashSet<>();
+		for (MetaIndexRow row : RecordTables.getSelected(metaIndexTable))
+			uids.add(row.getUID());
+		if (uids.isEmpty()) return;
+
+		final boolean one = uids.size() == 1;
+		final long molecules = archive.getMoleculeUIDs().stream().map(
+			archive::getMetadataUIDforMolecule).filter(uid -> uid != null && uids
+				.contains(uid)).count();
+		String question = (one ? "Delete the metadata record " + uids.iterator()
+			.next() + "?" : "Delete the " + uids.size() +
+				" selected metadata records?") + " This cannot be undone.";
+		if (molecules > 0) question += "\n\n" + (molecules == 1
+			? "1 molecule belongs" : molecules + " molecules belong") + " to " + (one
+				? "it" : "them") + ". " + (molecules == 1 ? "It stays"
+					: "They stay") +
+			" in the archive without a metadata record, so without images.";
+		if (!confirmDelete(question)) return;
+		// A script may have started meanwhile.
+		if (archive == null || locked) return;
+
+		nextUID = RecordTables.findNext(metaIndexTable, uids, MetaIndexRow::getUID);
+		fireEvent(new RecordsDeletedEvent());
+		fireEvent(new RunMoleculeArchiveTaskEvent(archive, () -> uids.forEach(
+			UID -> archive.removeMetadata(UID)), one ? "Deleting Metadata Record..."
+				: "Deleting Metadata Records..."));
 	}
 
 	public void showProperties() {
@@ -315,7 +396,8 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 			.findFirst().orElse(null);
 		if (row == null) return false;
 		if (!filteredData.contains(row)) filterField.clear();
-		metaIndexTable.getSelectionModel().select(row);
+		metaIndexTable.getSelectionModel().clearAndSelect(filteredData.indexOf(
+			row));
 		metaIndexTable.scrollTo(row);
 		return marsMetadata != null && marsMetadata.getUID().equals(UID);
 	}
@@ -351,7 +433,7 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 				String moleculeSelectionUID = jParser.getText();
 				for (int index = 0; index < filteredData.size(); index++) {
 					if (filteredData.get(index).getUID().equals(moleculeSelectionUID)) {
-						metaIndexTable.getSelectionModel().select(index);
+						metaIndexTable.getSelectionModel().clearAndSelect(index);
 						metaIndexTable.scrollTo(index);
 					}
 				}
@@ -381,7 +463,7 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 			String moleculeSelectionUID = jParser.getText();
 			for (int index = 0; index < filteredData.size(); index++) {
 				if (filteredData.get(index).getUID().equals(moleculeSelectionUID)) {
-					metaIndexTable.getSelectionModel().select(index);
+					metaIndexTable.getSelectionModel().clearAndSelect(index);
 					metaIndexTable.scrollTo(index);
 				}
 			}
@@ -423,44 +505,69 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 
 	@Override
 	public void onMoleculeArchiveLockEvent() {
+		locked = true;
 		saveCurrentRecord();
 	}
 
-	@SuppressWarnings("unchecked")
 	@Override
 	public void onMoleculeArchiveUnlockEvent() {
-		metaIndexTable.getSelectionModel().selectedItemProperty().removeListener(
-			metaIndexTableListener);
-		String currentUID = "";
-		if (metaIndexTable.getItems().size() > 0) currentUID = metaIndexTable
-			.getSelectionModel().getSelectedItem().getUID();
-		metaRowList.clear();
-		if (archive.getNumberOfMetadatas() > 0) {
-			List<String> metaUIDs = archive.getMetadataUIDs();
-			for (int index = 0; index < metaUIDs.size(); index++) {
-				MetaIndexRow row = new MetaIndexRow(index, metaUIDs.get(index));
-				metaRowList.add(row);
-			}
-
-			int newIndex = 0;
-			for (int index = 0; index < filteredData.size(); index++) {
-				if (filteredData.get(index).getUID().equals(currentUID)) newIndex =
-					index;
-			}
-
-			metaIndexTable.getSelectionModel().select(newIndex);
-			marsMetadata = (I) archive.getMetadata(metaIndexTable.getSelectionModel()
-				.getSelectedItem().getUID());
-			metadataCenterPane.fireEvent(new MetadataSelectionChangedEvent(
-				marsMetadata));
-			metadataPropertiesPane.fireEvent(new MetadataSelectionChangedEvent(
-				marsMetadata));
+		locked = false;
+		updatingTable = true;
+		try {
+			updateTable();
+		}
+		finally {
+			updatingTable = false;
 		}
 		Platform.runLater(() -> {
 			metaIndexTable.requestFocus();
 		});
-		metaIndexTable.getSelectionModel().selectedItemProperty().addListener(
-			metaIndexTableListener);
+	}
+
+	@SuppressWarnings("unchecked")
+	private void updateTable() {
+		String currentUID = marsMetadata != null ? marsMetadata.getUID() : "";
+		if (nextUID != null && !archive.containsMetadata(currentUID)) currentUID =
+			nextUID;
+		nextUID = null;
+
+		// Several stay selected if they are still there.
+		final Set<String> selectedUIDs = new HashSet<>();
+		if (severalSelected) for (MetaIndexRow row : RecordTables.getSelected(
+			metaIndexTable))
+			if (archive.containsMetadata(row.getUID())) selectedUIDs.add(row
+				.getUID());
+		metaIndexTable.getSelectionModel().clearSelection();
+
+		final List<String> metaUIDs = archive.getMetadataUIDs();
+		final List<MetaIndexRow> rows = new ArrayList<>(metaUIDs.size());
+		for (int index = 0; index < metaUIDs.size(); index++)
+			rows.add(new MetaIndexRow(index, metaUIDs.get(index)));
+		metaRowList.setAll(rows);
+
+		if (selectedUIDs.size() > 1) {
+			RecordTables.select(metaIndexTable, selectedUIDs, MetaIndexRow::getUID);
+			if (metaIndexTable.getSelectionModel().getSelectedItems().size() > 1) {
+				fireSelectionChanged();
+				return;
+			}
+		}
+		setSeveralSelected(false);
+
+		int newIndex = 0;
+		for (int index = 0; index < filteredData.size(); index++) {
+			if (filteredData.get(index).getUID().equals(currentUID)) newIndex = index;
+		}
+
+		if (filteredData.size() > 0) {
+			metaIndexTable.getSelectionModel().clearAndSelect(newIndex);
+			marsMetadata = (I) archive.getMetadata(filteredData.get(newIndex)
+				.getUID());
+		}
+		// A record that was deleted must not be saved again.
+		else if (marsMetadata != null && !archive.containsMetadata(marsMetadata
+			.getUID())) marsMetadata = null;
+		fireSelectionChanged();
 	}
 
 	@Override

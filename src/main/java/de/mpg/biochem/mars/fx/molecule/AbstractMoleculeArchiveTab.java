@@ -35,6 +35,7 @@ import org.scijava.Context;
 import org.scijava.plugin.Parameter;
 import org.scijava.prefs.PrefService;
 
+import de.mpg.biochem.mars.fx.dialogs.RoverConfirmationDialog;
 import de.mpg.biochem.mars.fx.event.MoleculeArchiveEvent;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.AbstractJsonConvertibleRecord;
@@ -46,6 +47,8 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveService;
 import javafx.event.Event;
 import javafx.event.EventHandler;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Menu;
 import javafx.scene.control.Tab;
 import javafx.scene.control.Tooltip;
@@ -115,6 +118,23 @@ public abstract class AbstractMoleculeArchiveTab extends
 	@Override
 	public void fireEvent(Event event) {
 		getNode().fireEvent(event);
+	}
+
+	/**
+	 * Asks the user whether to delete records. Pressing return cancels.
+	 *
+	 * @param message what will be deleted.
+	 * @return true if they should be deleted.
+	 */
+	protected boolean confirmDelete(final String message) {
+		final RoverConfirmationDialog dialog = new RoverConfirmationDialog(getNode()
+			.getScene().getWindow(), message, "Delete", "Cancel");
+		dialog.setTitle("Delete");
+		((Button) dialog.getDialogPane().lookupButton(ButtonType.OK))
+			.setDefaultButton(false);
+		((Button) dialog.getDialogPane().lookupButton(ButtonType.CANCEL))
+			.setDefaultButton(true);
+		return dialog.showAndWait().filter(ButtonType.OK::equals).isPresent();
 	}
 
 	public abstract Node getNode();

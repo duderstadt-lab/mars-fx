@@ -357,6 +357,7 @@ public class MarsOMEView {
 		return (cell == null) ? -1 : cell.getIndex();
 	}
 
+	/** Shows the images of a record, or nothing if it is null. */
 	public void fill(MarsMetadata meta) {
 		// 1. Remember what was selected before we tear down the tree.
 		SelectionKey previousKey = keyForSelectedPlane();
@@ -378,7 +379,7 @@ public class MarsOMEView {
 		final java.util.concurrent.atomic.AtomicReference<TreeItem<GenericModel>> itemToSelect =
 				new java.util.concurrent.atomic.AtomicReference<>(null);
 
-		meta.images().forEach(image -> {
+		if (meta != null) meta.images().forEach(image -> {
 			TreeItem<GenericModel> imageItem = new TreeItem<>(image);
 			root.getChildren().add(imageItem);
 

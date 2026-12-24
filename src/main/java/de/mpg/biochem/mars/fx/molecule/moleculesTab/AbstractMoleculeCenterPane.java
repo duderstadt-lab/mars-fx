@@ -81,6 +81,11 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 	// Shows the Bdv sources of the molecule's record, centered on the molecule.
 	protected MarsImagePane imagePane;
 
+	private static final String SEVERAL_SELECTED =
+		"Several molecules are selected.\nSelect one to see it.";
+
+	private boolean severalSelected = false;
+
 	protected Set<List<String>> segmentTableNames;
 	protected Set<String> refreshedTabs;
 	protected Map<String, List<String>> tabNameToSegmentName;
@@ -224,7 +229,19 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 	public void showImage() {
 		if (!isImageVisible()) return;
 		imagePane.showIn(imageTab);
-		imagePane.showMolecule(molecule);
+		if (severalSelected) imagePane.showNone(SEVERAL_SELECTED);
+		else imagePane.showMolecule(molecule);
+	}
+
+	/**
+	 * Set before telling this that no molecule is selected if the reason is that
+	 * there are several. Then the image shows no record either.
+	 */
+	public void setSeveralSelected(final boolean severalSelected) {
+		if (this.severalSelected && !severalSelected && molecule == null &&
+			imagePane != null && isImageVisible() && imagePane.isIn(imageTab))
+			imagePane.showNone(null);
+		this.severalSelected = severalSelected;
 	}
 
 	public void refreshSelectedTab() {
@@ -273,8 +290,10 @@ public abstract class AbstractMoleculeCenterPane<M extends Molecule, P extends P
 	private void updateImage() {
 		if (imagePane == null) return;
 		// Only loads what changed, for example if the Bdv sources were edited.
-		if (isImageVisible() && imagePane.isIn(imageTab)) imagePane
-			.showMolecule(molecule);
+		if (isImageVisible() && imagePane.isIn(imageTab)) {
+			if (severalSelected) imagePane.showNone(SEVERAL_SELECTED);
+			else imagePane.showMolecule(molecule);
+		}
 		else imagePane.setSelectedMolecule(molecule);
 	}
 

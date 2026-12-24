@@ -34,6 +34,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -50,6 +51,8 @@ import de.mpg.biochem.mars.fx.event.MoleculeArchiveLockEvent;
 import de.mpg.biochem.mars.fx.event.MoleculeArchiveUnlockEvent;
 import de.mpg.biochem.mars.fx.event.MoleculeEvent;
 import de.mpg.biochem.mars.fx.event.MoleculeSelectionChangedEvent;
+import de.mpg.biochem.mars.fx.event.RecordsDeletedEvent;
+import de.mpg.biochem.mars.fx.event.RunMoleculeArchiveTaskEvent;
 import de.mpg.biochem.mars.fx.molecule.moleculesTab.AbstractMoleculeCenterPane;
 import de.mpg.biochem.mars.fx.molecule.moleculesTab.MoleculeSubPane;
 import de.mpg.biochem.mars.fx.plot.event.NewMetadataPositionEvent;
@@ -73,9 +76,8 @@ import impl.org.controlsfx.skin.CustomTextFieldSkin;
 import javafx.application.Platform;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
-import javafx.beans.value.ChangeListener;
-import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
+import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
 import javafx.collections.transformation.SortedList;
@@ -133,7 +135,15 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 	protected MoleculeRecordCache cache;
 
 
-	protected ChangeListener<MoleculeIndexRow> moleculeIndexTableListener;
+	// True while the list is rebuilt, which must not load records.
+	private boolean updatingTable = false;
+
+	private boolean severalSelected = false;
+
+	// Selected once the records being deleted are gone.
+	private String nextUID;
+
+	private boolean locked = false;
 	protected double propertiesDividerPostion = 0.87f;
 
 	public AbstractMoleculesTab(final Context context) {
@@ -169,6 +179,13 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 
 				@Override
 				public void handle(PlotEvent e) {
+					// There is nothing to add them to.
+					if (molecule == null && e.getEventType().getName().matches(
+						"(NEW|UPDATE)_(MOLECULE|METADATA)_.*"))
+					{
+						e.consume();
+						return;
+					}
 					switch (e.getEventType().getName()) {
 						case "NEW_MOLECULE_REGION":
 							newMoleculeRegion(e);
@@ -271,6 +288,7 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 
 	private void newMetadataRegion(final PlotEvent e) {
 		MarsMetadata metaData = archive.getMetadata(molecule.getMetadataUID());
+		if (metaData == null) return;
 		int num = 1;
 		String name = "Region 1";
 		while (metaData.hasRegion(name)) {
@@ -299,6 +317,7 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 
 	private void newMetadataPosition(final PlotEvent e) {
 		MarsMetadata metaData = archive.getMetadata(molecule.getMetadataUID());
+		if (metaData == null) return;
 		int num = 1;
 		String name = "Position 1";
 		while (metaData.hasPosition(name)) {
@@ -323,6 +342,7 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 
 	private void updateMetadataRegion(final PlotEvent e) {
 		MarsMetadata metaData = archive.getMetadata(molecule.getMetadataUID());
+		if (metaData == null) return;
 		MarsRegion newRoi = ((NewMetadataRegionEvent) e).getRegion();
 		MarsRegion oldRoi = metaData.getRegion(newRoi.getName());
 		oldRoi.setStart(newRoi.getStart());
@@ -341,6 +361,7 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 
 	private void updateMetadataPosition(final PlotEvent e) {
 		MarsMetadata metaData = archive.getMetadata(molecule.getMetadataUID());
+		if (metaData == null) return;
 		MarsPosition newPoi = ((UpdateMetadataPositionEvent) e).getPosition();
 		MarsPosition oldPoi = metaData.getPosition(newPoi.getName());
 		oldPoi.setPosition(newPoi.getPosition());
@@ -408,43 +429,13 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 			return row;
 		});
 
-		moleculeIndexTableListener = new ChangeListener<MoleculeIndexRow>() {
-
-			public void changed(
-				ObservableValue<? extends MoleculeIndexRow> observable,
-				MoleculeIndexRow oldMoleculeIndexRow,
-				MoleculeIndexRow newMoleculeIndexRow)
-			{
-				// Save the outgoing record (asynchronously, via the cache) only if
-				// it actually changed. Capture it before reassigning molecule below
-				// so the I/O thread never races the GUI thread's in-place edits.
-				M outgoing = molecule;
-				if (outgoing != null && outgoing.isModified()) cache.saveAsync(
-					outgoing);
-
-				if (newMoleculeIndexRow != null) {
-					molecule = (M) cache.get(newMoleculeIndexRow.getUID());
-
-					// Here is an opportunity to update global indexes based
-					archive.properties().addMoleculeProperties(molecule);
-
-					// Update center pane and properties pane.
-					moleculeCenterPane.fireEvent(new MoleculeSelectionChangedEvent(
-						molecule));
-					moleculePropertiesPane.fireEvent(new MoleculeSelectionChangedEvent(
-						molecule));
-					Platform.runLater(() -> {
-						moleculeIndexTable.requestFocus();
-					});
-
-					cache.updateWindow(visibleMoleculeUIDs(), moleculeIndexTable
-						.getSelectionModel().getSelectedIndex());
-				}
-			}
-		};
-
-		moleculeIndexTable.getSelectionModel().selectedItemProperty().addListener(
-			moleculeIndexTableListener);
+		RecordTables.setUp(moleculeIndexTable, this::deleteSelected);
+		// Both are needed: the first does not change if one of two molecules
+		// selected is deselected, the second is told late.
+		moleculeIndexTable.getSelectionModel().selectedItemProperty().addListener((
+			observable, oldRow, newRow) -> selectionChanged());
+		moleculeIndexTable.getSelectionModel().getSelectedItems().addListener(
+			(ListChangeListener<MoleculeIndexRow>) change -> selectionChanged());
 
 		filteredData = new FilteredList<>(moleculeRowList, p -> true);
 		filterField = new CustomTextField();
@@ -467,21 +458,7 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 			// If we don't clear the selection while we are searching the table will
 			// steal the focus after every letter we type.
 			moleculeIndexTable.getSelectionModel().clearSelection();
-			filteredData.setPredicate(molIndexRow -> {
-				// If filter text is empty, display everything.
-				if (newValue == null || newValue.isEmpty()) {
-					return true;
-				}
-
-				String[] searchList = newValue.split(",");
-				for (String str : searchList) {
-					if (str.trim().startsWith("!")) {
-						if (molIndexRow.contains(str.trim().substring(1)))
-							return false;
-					} else if (!molIndexRow.contains(str.trim())) return false;
-				}
-				return true;
-			});
+			filteredData.setPredicate(row -> matches(row, newValue));
 
 			// Super hacky way of ensuring the textfield can resize when not selected
 			// with no text.
@@ -518,6 +495,104 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 		return borderPane;
 	}
 
+	private boolean matches(final MoleculeIndexRow row, final String filter) {
+		// If filter text is empty, display everything.
+		if (filter == null || filter.isEmpty()) return true;
+
+		for (String str : filter.split(",")) {
+			if (str.trim().startsWith("!")) {
+				if (row.contains(str.trim().substring(1))) return false;
+			}
+			else if (!row.contains(str.trim())) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Shows the molecule selected, or none if there are several. The last one
+	 * shown is kept if nothing is selected, for example while searching.
+	 */
+	private void selectionChanged() {
+		if (updatingTable || archive == null) return;
+		final List<MoleculeIndexRow> selected = moleculeIndexTable
+			.getSelectionModel().getSelectedItems();
+		if (selected.size() == 1 && selected.get(0) != null) showMolecule(selected
+			.get(0).getUID());
+		else if (selected.size() > 1) showSeveralSelected();
+		else {
+			saveOutgoing();
+			if (severalSelected) setSeveralSelected(false);
+		}
+	}
+
+	// Save the outgoing record (asynchronously, via the cache) only if it
+	// actually changed.
+	private void saveOutgoing() {
+		if (molecule != null && molecule.isModified()) cache.saveAsync(molecule);
+	}
+
+	@SuppressWarnings("unchecked")
+	private void showMolecule(final String UID) {
+		if (molecule != null && molecule.getUID().equals(UID)) return;
+		saveOutgoing();
+		molecule = (M) cache.get(UID);
+		setSeveralSelected(false);
+
+		// Here is an opportunity to update global indexes based
+		if (molecule != null) archive.properties().addMoleculeProperties(molecule);
+
+		fireSelectionChanged();
+		Platform.runLater(() -> moleculeIndexTable.requestFocus());
+
+		cache.updateWindow(visibleMoleculeUIDs(), moleculeIndexTable
+			.getSelectionModel().getSelectedIndex());
+	}
+
+	private void showSeveralSelected() {
+		if (severalSelected) return;
+		saveOutgoing();
+		molecule = null;
+		setSeveralSelected(true);
+		fireSelectionChanged();
+	}
+
+	private void setSeveralSelected(final boolean severalSelected) {
+		this.severalSelected = severalSelected;
+		if (moleculeCenterPane instanceof AbstractMoleculeCenterPane)
+			((AbstractMoleculeCenterPane<?, ?>) moleculeCenterPane)
+				.setSeveralSelected(severalSelected);
+	}
+
+	/** Update center pane and properties pane. */
+	private void fireSelectionChanged() {
+		moleculeCenterPane.fireEvent(new MoleculeSelectionChangedEvent(molecule));
+		moleculePropertiesPane.fireEvent(new MoleculeSelectionChangedEvent(
+			molecule));
+	}
+
+	/** Deletes the molecules selected in the list if the user confirms it. */
+	private void deleteSelected() {
+		if (archive == null || locked) return;
+		final Set<String> uids = new LinkedHashSet<>();
+		for (MoleculeIndexRow row : RecordTables.getSelected(moleculeIndexTable))
+			uids.add(row.getUID());
+		if (uids.isEmpty()) return;
+
+		final String question = uids.size() == 1 ? "Delete the molecule " + uids
+			.iterator().next() + "?" : "Delete the " + uids.size() +
+				" selected molecules?";
+		if (!confirmDelete(question + " This cannot be undone.")) return;
+		// A script may have started meanwhile.
+		if (archive == null || locked) return;
+
+		nextUID = RecordTables.findNext(moleculeIndexTable, uids,
+			MoleculeIndexRow::getUID);
+		fireEvent(new RecordsDeletedEvent());
+		fireEvent(new RunMoleculeArchiveTaskEvent(archive, () -> uids
+			.parallelStream().forEach(UID -> archive.remove(UID)), uids.size() == 1
+				? "Deleting Molecule..." : "Deleting Molecules..."));
+	}
+
 	public void showProperties() {
 		if (!rootPane.getItems().contains(moleculePropertiesPane.getNode())) {
 			rootPane.getItems().add(moleculePropertiesPane.getNode());
@@ -545,8 +620,9 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 	public void setSelectedMolecule(String UID) {
 		for (int index = 0; index < sortedData.size(); index++) {
 			if (sortedData.get(index).getUID().equals(UID)) {
-				moleculeIndexTable.getSelectionModel().select(index);
+				moleculeIndexTable.getSelectionModel().clearAndSelect(index);
 				moleculeIndexTable.scrollTo(index);
+				return;
 			}
 		}
 	}
@@ -671,7 +747,7 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 				String moleculeSelectionUID = jParser.getText();
 				for (int index = 0; index < sortedData.size(); index++) {
 					if (sortedData.get(index).getUID().equals(moleculeSelectionUID)) {
-						moleculeIndexTable.getSelectionModel().select(index);
+						moleculeIndexTable.getSelectionModel().clearAndSelect(index);
 						moleculeIndexTable.scrollTo(index);
 					}
 				}
@@ -701,7 +777,7 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 			String moleculeSelectionUID = jParser.getText();
 			for (int index = 0; index < sortedData.size(); index++) {
 				if (sortedData.get(index).getUID().equals(moleculeSelectionUID)) {
-					moleculeIndexTable.getSelectionModel().select(index);
+					moleculeIndexTable.getSelectionModel().clearAndSelect(index);
 					moleculeIndexTable.scrollTo(index);
 				}
 			}
@@ -773,6 +849,7 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 
 	@Override
 	public void onMoleculeArchiveLockEvent() {
+		locked = true;
 		// Any queued async save must land before a script/command/save runs
 		// against the store, so block here until the cache is fully flushed.
 		if (cache != null) cache.flushAndWait();
@@ -783,9 +860,21 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 	@SuppressWarnings("unchecked")
 	@Override
 	public void onMoleculeArchiveUnlockEvent() {
-		moleculeIndexTable.getSelectionModel().selectedItemProperty()
-			.removeListener(moleculeIndexTableListener);
+		locked = false;
+		updatingTable = true;
+		try {
+			updateTable();
+		}
+		finally {
+			updatingTable = false;
+		}
+		Platform.runLater(() -> {
+			moleculeIndexTable.requestFocus();
+		});
+	}
 
+	@SuppressWarnings("unchecked")
+	private void updateTable() {
 		// Records on disk may have changed under a bulk operation that just ran
 		// under the archive lock (which already flushed anything dirty here via
 		// onMoleculeArchiveLockEvent), so discard retained instances rather than
@@ -800,6 +889,15 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 		}
 		String currentUID = "";
 		if (molecule != null) currentUID = molecule.getUID();
+		else if (nextUID != null) currentUID = nextUID;
+		nextUID = null;
+
+		// Several stay selected if they are still there.
+		final Set<String> selectedUIDs = new HashSet<>();
+		if (severalSelected) for (MoleculeIndexRow row : RecordTables.getSelected(
+			moleculeIndexTable))
+			if (archive.contains(row.getUID())) selectedUIDs.add(row.getUID());
+		moleculeIndexTable.getSelectionModel().clearSelection();
 
 		// Work out which molecules appeared since the archive was locked so their
 		// rows can be highlighted. An empty previous list means the archive was
@@ -812,28 +910,31 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 		moleculeRowList.clear();
 		if (archive.getNumberOfMolecules() > 0) {
 			List<String> UIDs = archive.getMoleculeUIDs();
+			List<MoleculeIndexRow> rows = new ArrayList<>(UIDs.size());
 			for (int index = 0; index < UIDs.size(); index++) {
 				MoleculeIndexRow row = new MoleculeIndexRow(index, UIDs.get(index));
-				moleculeRowList.add(row);
+				rows.add(row);
 				if (!previousUIDs.isEmpty() && !previousUIDs.contains(row.getUID()))
 					newlyAddedUIDs.add(row.getUID());
 			}
+			moleculeRowList.setAll(rows);
 
 			// Manually update filter in case a script changed the tags
-			filteredData.setPredicate(molIndexRow -> {
-				String newValue = filterField.getText();
+			filteredData.setPredicate(row -> matches(row, filterField
+				.getText()));
 
-				// If filter text is empty, display everything.
-				if (newValue == null || newValue.isEmpty()) {
-					return true;
+			if (selectedUIDs.size() > 1) {
+				RecordTables.select(moleculeIndexTable, selectedUIDs,
+					MoleculeIndexRow::getUID);
+				if (moleculeIndexTable.getSelectionModel().getSelectedItems()
+					.size() > 1)
+				{
+					moleculeCenterPane.fireEvent(new MoleculeArchiveUnlockEvent(archive));
+					fireSelectionChanged();
+					return;
 				}
-
-				String[] searchList = newValue.split(",");
-				for (String str : searchList) {
-					if (!molIndexRow.contains(str.trim())) return false;
-				}
-				return true;
-			});
+			}
+			if (severalSelected) setSeveralSelected(false);
 
 			// Keep the previous selection if it still exists; otherwise jump to
 			// the first newly added record so it is easy to find.
@@ -869,7 +970,7 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 					null));
 			}
 			else if (sortedData.size() > 0) {
-				moleculeIndexTable.getSelectionModel().select(newIndex);
+				moleculeIndexTable.getSelectionModel().clearAndSelect(newIndex);
 				moleculeIndexTable.scrollTo(newIndex);
 				molecule = (M) cache.get(moleculeIndexTable.getSelectionModel()
 					.getSelectedItem().getUID());
@@ -880,13 +981,14 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 					molecule));
 				cache.updateWindow(visibleMoleculeUIDs(), newIndex);
 			}
+			else moleculeCenterPane.fireEvent(new MoleculeArchiveUnlockEvent(
+				archive));
+		}
+		else {
+			if (severalSelected) setSeveralSelected(false);
+			moleculeCenterPane.fireEvent(new MoleculeArchiveUnlockEvent(archive));
 		}
 
-		Platform.runLater(() -> {
-			moleculeIndexTable.requestFocus();
-		});
-		moleculeIndexTable.getSelectionModel().selectedItemProperty().addListener(
-			moleculeIndexTableListener);
 	}
 
 	@Override

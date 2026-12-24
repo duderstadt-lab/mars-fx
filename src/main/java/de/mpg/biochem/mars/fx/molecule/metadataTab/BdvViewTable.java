@@ -205,7 +205,7 @@ public class BdvViewTable implements MetadataEventHandler {
 			"-fx-min-width: 18px; " + "-fx-min-height: 18px; " +
 			"-fx-max-width: 18px; " + "-fx-max-height: 18px;");
 		addButton.setOnAction(e -> {
-			if (!addBdvSourceNameField.getText().equals("") && !marsImageMetadata
+			if (marsImageMetadata != null && !addBdvSourceNameField.getText().equals("") && !marsImageMetadata
 				.hasBdvSource(addBdvSourceNameField.getText()))
 			{
 				MarsBdvSource bdvSource = new MarsBdvSource(addBdvSourceNameField
@@ -286,6 +286,7 @@ public class BdvViewTable implements MetadataEventHandler {
 	public void onMetadataSelectionChangedEvent(MarsMetadata marsImageMetadata) {
 		this.marsImageMetadata = marsImageMetadata;
 		if (marsImageMetadata == null) {
+			bdvRowList.clear();
 			bdvSourceOptionsPane.setMarsBdvSource(null);
 			return;
 		}

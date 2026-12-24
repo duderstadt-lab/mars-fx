@@ -175,7 +175,12 @@ public class MetadataGeneralTabController implements MetadataSubPane {
 	public void onMetadataSelectionChangedEvent(MarsMetadata marsImageMetadata) {
 		this.marsMetadata = marsImageMetadata;
 		
-		if (marsImageMetadata == null) return;
+		if (marsImageMetadata == null) {
+			metaUIDLabel.setText("");
+			chipView.getChips().clear();
+			notesPane.setMarkdown("");
+			return;
+		}
 
 		metaUIDLabel.setText(marsMetadata.getUID());
 

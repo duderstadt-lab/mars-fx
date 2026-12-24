@@ -356,6 +356,20 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	}
 
 	/**
+	 * Shows no record, for example because several are selected.
+	 *
+	 * @param message the reason shown instead of the image, or null.
+	 */
+	public void showNone(final String message) {
+		if (archive == null || (message == null && viewer == null)) return;
+		createViewer();
+		keptView = null;
+		molecule = null;
+		showNothing(message);
+		selectionChanged();
+	}
+
+	/**
 	 * Selects a molecule and shows it in the image of its record. The record
 	 * shown is kept if it is null.
 	 */
