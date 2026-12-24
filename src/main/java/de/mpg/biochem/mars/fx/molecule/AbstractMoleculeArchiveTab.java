@@ -30,6 +30,7 @@
 package de.mpg.biochem.mars.fx.molecule;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import org.scijava.Context;
 import org.scijava.plugin.Parameter;
@@ -48,6 +49,7 @@ import javafx.event.Event;
 import javafx.event.EventHandler;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar.ButtonData;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Menu;
 import javafx.scene.control.Tab;
@@ -124,17 +126,23 @@ public abstract class AbstractMoleculeArchiveTab extends
 	 * Asks the user whether to delete records. Pressing return cancels.
 	 *
 	 * @param message what will be deleted.
-	 * @return true if they should be deleted.
+	 * @param choices the names of the buttons that delete something.
+	 * @return the index of the choice, or -1 if nothing should be deleted.
 	 */
-	protected boolean confirmDelete(final String message) {
+	protected int confirmDelete(final String message, final String... choices) {
+		final List<ButtonType> buttons = new ArrayList<>();
+		for (final String choice : choices)
+			buttons.add(new ButtonType(choice, ButtonData.OK_DONE));
+		buttons.add(ButtonType.CANCEL);
+
 		final RoverConfirmationDialog dialog = new RoverConfirmationDialog(getNode()
-			.getScene().getWindow(), message, "Delete", "Cancel");
+			.getScene().getWindow(), message, buttons.toArray(new ButtonType[0]));
 		dialog.setTitle("Delete");
-		((Button) dialog.getDialogPane().lookupButton(ButtonType.OK))
-			.setDefaultButton(false);
-		((Button) dialog.getDialogPane().lookupButton(ButtonType.CANCEL))
-			.setDefaultButton(true);
-		return dialog.showAndWait().filter(ButtonType.OK::equals).isPresent();
+		for (final ButtonType type : buttons)
+			((Button) dialog.getDialogPane().lookupButton(type)).setDefaultButton(
+				type == ButtonType.CANCEL);
+		final ButtonType chosen = dialog.showAndWait().orElse(ButtonType.CANCEL);
+		return chosen == ButtonType.CANCEL ? -1 : buttons.indexOf(chosen);
 	}
 
 	public abstract Node getNode();

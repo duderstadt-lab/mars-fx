@@ -34,6 +34,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.controlsfx.control.textfield.CustomTextField;
 import org.scijava.Context;
@@ -318,26 +319,37 @@ public abstract class AbstractMarsMetadataTab<I extends MarsMetadata, C extends 
 		if (uids.isEmpty()) return;
 
 		final boolean one = uids.size() == 1;
-		final long molecules = archive.getMoleculeUIDs().stream().map(
-			archive::getMetadataUIDforMolecule).filter(uid -> uid != null && uids
-				.contains(uid)).count();
-		String question = (one ? "Delete the metadata record " + uids.iterator()
-			.next() + "?" : "Delete the " + uids.size() +
+		final List<String> molecules = archive.getMoleculeUIDs().stream().filter(
+			UID -> {
+				final String metaUID = archive.getMetadataUIDforMolecule(UID);
+				return metaUID != null && uids.contains(metaUID);
+			}).collect(Collectors.toList());
+		final String question = (one ? "Delete the metadata record " + uids
+			.iterator().next() + "?" : "Delete the " + uids.size() +
 				" selected metadata records?") + " This cannot be undone.";
-		if (molecules > 0) question += "\n\n" + (molecules == 1
-			? "1 molecule belongs" : molecules + " molecules belong") + " to " + (one
-				? "it" : "them") + ". " + (molecules == 1 ? "It stays"
-					: "They stay") +
-			" in the archive without a metadata record, so without images.";
-		if (!confirmDelete(question)) return;
+		final int choice;
+		if (molecules.isEmpty()) choice = confirmDelete(question, "Delete");
+		else {
+			final boolean oneMolecule = molecules.size() == 1;
+			choice = confirmDelete(question + "\n\n" + (oneMolecule
+				? "1 molecule belongs" : molecules.size() + " molecules belong") +
+				" to " + (one ? "it" : "them") + ". If you delete only the metadata, " +
+				(oneMolecule ? "it stays" : "they stay") +
+				" in the archive without a metadata record, so without images.",
+				"Delete Metadata Only", oneMolecule ? "Delete Metadata and Molecule"
+					: "Delete Metadata and Molecules");
+		}
+		if (choice < 0) return;
 		// A script may have started meanwhile.
 		if (archive == null || locked) return;
 
 		nextUID = RecordTables.findNext(metaIndexTable, uids, MetaIndexRow::getUID);
 		fireEvent(new RecordsDeletedEvent());
-		fireEvent(new RunMoleculeArchiveTaskEvent(archive, () -> uids.forEach(
-			UID -> archive.removeMetadata(UID)), one ? "Deleting Metadata Record..."
-				: "Deleting Metadata Records..."));
+		fireEvent(new RunMoleculeArchiveTaskEvent(archive, () -> {
+			if (choice == 1) molecules.parallelStream().forEach(UID -> archive.remove(
+				UID));
+			uids.forEach(UID -> archive.removeMetadata(UID));
+		}, one ? "Deleting Metadata Record..." : "Deleting Metadata Records..."));
 	}
 
 	public void showProperties() {

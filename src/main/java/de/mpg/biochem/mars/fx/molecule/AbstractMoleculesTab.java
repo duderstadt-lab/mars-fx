@@ -581,7 +581,8 @@ public abstract class AbstractMoleculesTab<M extends Molecule, C extends Molecul
 		final String question = uids.size() == 1 ? "Delete the molecule " + uids
 			.iterator().next() + "?" : "Delete the " + uids.size() +
 				" selected molecules?";
-		if (!confirmDelete(question + " This cannot be undone.")) return;
+		if (confirmDelete(question + " This cannot be undone.", "Delete") < 0)
+			return;
 		// A script may have started meanwhile.
 		if (archive == null || locked) return;
 
