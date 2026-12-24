@@ -117,6 +117,8 @@ public final class CommandPanel {
 	private boolean updating = false;
 	private final AtomicInteger lastChange = new AtomicInteger();
 	private volatile boolean closed = false;
+	// True while the values are updated after a button was pressed.
+	private boolean pressed;
 	private final BooleanProperty busy = new SimpleBooleanProperty(false);
 
 	private final BooleanProperty selecting = new SimpleBooleanProperty(false);
@@ -159,7 +161,7 @@ public final class CommandPanel {
 				context.service(ModuleService.class).loadInputs(command);
 			}
 			catch (Exception e) {
-				context.service(LogService.class).error(e);
+				log(context, e);
 				Platform.runLater(() -> showError(owner, e));
 				return;
 			}
@@ -363,21 +365,39 @@ public final class CommandPanel {
 			action.run();
 		}
 		catch (Throwable e) {
-			command.context().service(LogService.class).error(e);
+			log(command.context(), e);
 			// It may have been moved to another window.
 			Platform.runLater(() -> showError(content.getScene() == null ? owner
 				: content.getScene().getWindow(), e));
 		}
 	}
 
+	/**
+	 * Commands throw an {@link IllegalStateException} to tell the user what is
+	 * missing. The error window shows that, so it is no error for the console.
+	 */
+	private static void log(final Context context, final Throwable error) {
+		final LogService log = context.service(LogService.class);
+		if (isExplanation(getCause(error))) log.debug(error);
+		else log.error(error);
+	}
+
 	private static void showError(final Window owner, final Throwable error) {
+		final Throwable cause = getCause(error);
+		new RoverErrorDialog(owner, isExplanation(cause) ? cause.getMessage()
+			: "The command did not finish normally: " + cause).show();
+	}
+
+	private static boolean isExplanation(final Throwable cause) {
+		return cause instanceof IllegalStateException && cause
+			.getMessage() != null;
+	}
+
+	private static Throwable getCause(final Throwable error) {
 		Throwable cause = error;
 		while (cause.getCause() != null)
 			cause = cause.getCause();
-		final String message = cause.getMessage();
-		new RoverErrorDialog(owner, cause instanceof IllegalStateException &&
-			message != null ? message : "The command did not finish normally: " +
-				cause).show();
+		return cause;
 	}
 
 	/** Called when the user changed a value. */
@@ -401,7 +421,13 @@ public final class CommandPanel {
 			runSafely(() -> item.callback(command));
 			Platform.runLater(() -> {
 				busy.set(false);
-				update();
+				pressed = true;
+				try {
+					update();
+				}
+				finally {
+					pressed = false;
+				}
 			});
 		});
 	}
@@ -661,9 +687,13 @@ public final class CommandPanel {
 		});
 		updaters.add(() -> {
 			final double value = toDouble(item.getValue(command), 0);
-			// Not while the user is typing.
-			if (!spinner.getEditor().isFocused() || factory
-				.getValue() == null) factory.setValue(value);
+			// Not while the user is typing, unless a button may have changed it.
+			if (!pressed && spinner.getEditor().isFocused() && factory
+				.getValue() != null) return;
+			factory.setValue(value);
+			// The text typed last may not be the value of the factory yet.
+			if (pressed) spinner.getEditor().setText(factory.getConverter().toString(
+				factory.getValue()));
 		});
 		if (!style.contains(NumberWidget.SLIDER_STYLE)) return spinner;
 
