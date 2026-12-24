@@ -1192,6 +1192,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		display.put("screenResolution", String.valueOf(viewer
 			.isRenderAtPhysicalPixels()));
 		display.put("renderTiming", String.valueOf(viewer.isShowRenderStats()));
+		display.put("playSpeed", String.valueOf(viewer.getPlaySpeed()));
+		display.put("playLoop", String.valueOf(viewer.isLooping()));
 		return display;
 	}
 
@@ -1220,6 +1222,11 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			final String timing = display.get("renderTiming");
 			if (timing != null) viewer.setShowRenderStats(Boolean.parseBoolean(
 				timing));
+			final String loop = display.get("playLoop");
+			if (loop != null) viewer.setLooping(Boolean.parseBoolean(loop));
+			final String speed = display.get("playSpeed");
+			if (speed != null && speed.matches("[1-9]\\d{0,3}")) viewer.setPlaySpeed(
+				Integer.parseInt(speed));
 		}
 		finally {
 			applyingDisplay = false;

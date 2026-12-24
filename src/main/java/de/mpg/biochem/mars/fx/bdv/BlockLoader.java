@@ -107,8 +107,15 @@ public final class BlockLoader {
 				pixel[1] = y;
 				pixels.add(pixel);
 			}
-		// Just as fast when it is read.
-		if (pixels.size() < 2) return;
+		if (pixels.size() == 1) {
+			try {
+				if (!cancelled.getAsBoolean()) read(image, pixels.get(0));
+			}
+			catch (RuntimeException e) {
+				// See above.
+			}
+			return;
+		}
 
 		final List<Future<?>> blocks = new ArrayList<>();
 		for (long[] pixel : pixels)

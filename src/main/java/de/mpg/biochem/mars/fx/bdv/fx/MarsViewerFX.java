@@ -40,6 +40,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
@@ -111,8 +112,13 @@ import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckMenuItem;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.RadioMenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Slider;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -162,6 +168,9 @@ public class MarsViewerFX extends BorderPane {
 
 	private static final int MAX_CACHED_DISPLAY_IMAGES = 8;
 	private static final int FAST_TIME_STEP = 10;
+	/** Speeds to choose from, in timepoints per second. */
+	private static final int[] PLAY_SPEEDS = { 1, 2, 5, 10, 15, 20, 30, 45, 60 };
+	private static final int DEFAULT_PLAY_SPEED = 10;
 	private static final int READ_TILE = 128;
 	private static final long BLOCK_TIMEOUT_NANOS = 10_000_000_000L;
 	private static final double HIT_TOLERANCE = 7;
@@ -310,6 +319,16 @@ public class MarsViewerFX extends BorderPane {
 	private boolean trackpadScrolling = false;
 	private boolean updatingTimeSlider = false;
 
+	// Playing the video. Only changed on the JavaFX thread.
+	private final Button playButton = new Button();
+	private final Tooltip playTooltip = new Tooltip();
+	private final ToggleGroup playSpeeds = new ToggleGroup();
+	private final CheckMenuItem playLoop = new CheckMenuItem("Loop");
+	private volatile int playSpeed = DEFAULT_PLAY_SPEED;
+	private volatile boolean looping = true;
+	// Not null while playing.
+	private volatile Thread player;
+
 	public MarsViewerFX() {
 		options = ViewerOptions.options().values;
 
@@ -442,7 +461,8 @@ public class MarsViewerFX extends BorderPane {
 		fullViewButton.setFocusTraversable(false);
 		fullViewButton.setOnAction(e -> setFullView());
 
-		timeBar = new HBox(6, timeSlider, timeLabel, fullViewButton);
+		buildPlayButton();
+		timeBar = new HBox(6, playButton, timeSlider, timeLabel, fullViewButton);
 		timeBar.setAlignment(Pos.CENTER_LEFT);
 		timeBar.setPadding(new Insets(4, 6, 4, 6));
 		setBottom(timeBar);
@@ -561,6 +581,7 @@ public class MarsViewerFX extends BorderPane {
 	/** Removes all sources and ends the selection of a region. */
 	public void clearSources() {
 		preloadRequest.incrementAndGet();
+		stopPlaying();
 		state.clearSources();
 		filteredSources.clear();
 		Platform.runLater(() -> {
@@ -938,6 +959,7 @@ public class MarsViewerFX extends BorderPane {
 	public void setRendering(final boolean rendering) {
 		this.rendering = rendering;
 		if (rendering) requestRepaint();
+		else stopPlaying();
 	}
 
 	public boolean isRendering() {
@@ -992,6 +1014,7 @@ public class MarsViewerFX extends BorderPane {
 		if (disposed) return;
 		disposed = true;
 		rendering = false;
+		stopPlaying();
 		valueReader.shutdownNow();
 		preloader.shutdownNow();
 		painterThread.interrupt();
@@ -1733,7 +1756,7 @@ public class MarsViewerFX extends BorderPane {
 
 	/**
 	 * Adds a listener that is called when the interpolation mode, rendering at
-	 * screen resolution or the render timing is changed.
+	 * screen resolution, the render timing or how videos are played is changed.
 	 */
 	public void addDisplayListener(final Runnable listener) {
 		displayListeners.add(listener);
@@ -1751,6 +1774,136 @@ public class MarsViewerFX extends BorderPane {
 		final int t = Math.max(0, Math.min(state.getNumTimepoints() - 1, state
 			.getCurrentTimepoint() + step));
 		state.setCurrentTimepoint(t);
+	}
+
+	// ---------------------------------------------------------------------
+	// Playing
+
+	private void buildPlayButton() {
+		playButton.setFocusTraversable(false);
+		playButton.setTooltip(playTooltip);
+		playButton.setOnAction(e -> {
+			if (isPlaying()) stopPlaying();
+			else play();
+		});
+		final ContextMenu menu = new ContextMenu();
+		for (int speed : PLAY_SPEEDS) {
+			final RadioMenuItem item = new RadioMenuItem(speed + " fps");
+			item.setUserData(speed);
+			item.setToggleGroup(playSpeeds);
+			item.setOnAction(e -> setPlaySpeed(speed));
+			menu.getItems().add(item);
+		}
+		playLoop.setOnAction(e -> setLooping(playLoop.isSelected()));
+		menu.getItems().addAll(new SeparatorMenuItem(), playLoop);
+		playButton.setContextMenu(menu);
+		updatePlayButton();
+	}
+
+	private void updatePlayButton() {
+		playButton.setGraphic(ActionUtils.icon(isPlaying() ? Material.PAUSE
+			: Material.PLAY_ARROW, "1.1em"));
+		playTooltip.setText((isPlaying() ? "Pause" : "Play") + " (" + playSpeed +
+			" fps). Right-click to change the speed.");
+		playSpeeds.getToggles().forEach(item -> item.setSelected(item.getUserData()
+			.equals(playSpeed)));
+		playLoop.setSelected(looping);
+	}
+
+	/** Timepoints per second when playing. */
+	public int getPlaySpeed() {
+		return playSpeed;
+	}
+
+	/** Sets the timepoints per second. Also works while playing. */
+	public void setPlaySpeed(final int speed) {
+		final boolean changed = speed != playSpeed;
+		playSpeed = Math.max(1, speed);
+		updatePlayButton();
+		if (changed) displayListeners.forEach(Runnable::run);
+	}
+
+	public boolean isLooping() {
+		return looping;
+	}
+
+	/** Sets whether to start again after the last timepoint. */
+	public void setLooping(final boolean looping) {
+		final boolean changed = looping != this.looping;
+		this.looping = looping;
+		updatePlayButton();
+		if (changed) displayListeners.forEach(Runnable::run);
+	}
+
+	public boolean isPlaying() {
+		return player != null;
+	}
+
+	/**
+	 * Shows one timepoint after the other, starting with the current one, or the
+	 * first one if the last one is shown. Each is loaded before it is shown, so
+	 * playing is slower if the images can't be loaded in time.
+	 */
+	public void play() {
+		if (isPlaying() || disposed || !rendering || state
+			.getNumTimepoints() <= 1) return;
+		if (state.getCurrentTimepoint() >= state.getNumTimepoints() - 1) state
+			.setCurrentTimepoint(0);
+		final Thread thread = new Thread(this::playTimepoints,
+			"MarsViewerFX player");
+		thread.setDaemon(true);
+		player = thread;
+		updatePlayButton();
+		thread.start();
+	}
+
+	/** May be called from any thread. */
+	public void stopPlaying() {
+		if (player == null) return;
+		player = null;
+		if (Platform.isFxApplicationThread()) updatePlayButton();
+		else Platform.runLater(this::updatePlayButton);
+	}
+
+	// Called on the player thread.
+	private void playTimepoints() {
+		final Thread thread = Thread.currentThread();
+		final BooleanSupplier stopped = () -> player != thread;
+		long shown = System.nanoTime();
+		try {
+			while (!stopped.getAsBoolean()) {
+				final int t = state.getCurrentTimepoint();
+				final boolean last = t >= state.getNumTimepoints() - 1;
+				if (last && !looping) break;
+				final int next = last ? 0 : t + 1;
+				preload(next, stopped);
+				// In short steps, since the speed can be changed meanwhile.
+				long wait;
+				while ((wait = shown + 1_000_000_000L / playSpeed - System
+					.nanoTime()) > 0 && !stopped.getAsBoolean())
+					TimeUnit.NANOSECONDS.sleep(Math.min(wait, 50_000_000L));
+				// Without catching up after a timepoint that took long to load.
+				shown = wait > -20_000_000L ? shown + 1_000_000_000L / playSpeed
+					: System.nanoTime();
+				final CountDownLatch done = new CountDownLatch(1);
+				Platform.runLater(() -> {
+					// The user can choose another one or stop meanwhile.
+					if (!stopped.getAsBoolean() && state.getCurrentTimepoint() == t &&
+						next < state.getNumTimepoints()) state.setCurrentTimepoint(next);
+					done.countDown();
+				});
+				done.await();
+			}
+		}
+		catch (InterruptedException e) {
+			thread.interrupt();
+		}
+		finally {
+			// Not one that was started since.
+			Platform.runLater(() -> {
+				if (player == thread) stopPlaying();
+			});
+		}
 	}
 
 	// ---------------------------------------------------------------------
@@ -1832,6 +1985,7 @@ public class MarsViewerFX extends BorderPane {
 		timeSlider.setValue(t);
 		updatingTimeSlider = false;
 		timeSlider.setDisable(numTimepoints <= 1);
+		playButton.setDisable(numTimepoints <= 1);
 		timepointLabel.setText("t = " + t);
 		timeLabel.setText("t " + t + " / " + Math.max(0, numTimepoints - 1));
 	}
