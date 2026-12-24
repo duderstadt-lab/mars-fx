@@ -11,6 +11,36 @@
     -fx-cursor: hand;
 }
 
+/*
+ * By default, JavaFX draws an outline around the control clicked last, with a
+ * nearly transparent glow. The glow of the themes is opaque, which looks like a
+ * thick border. Only show an outline when the keyboard is used.
+ */
+.button:focused,
+.toggle-button:focused,
+.radio-button:focused > .radio,
+.check-box:focused > .box,
+.menu-button:focused,
+.choice-box:focused,
+.color-picker.split-button:focused > .color-picker-label,
+.combo-box-base:focused,
+.slider:focused .thumb {
+    -fx-focus-color: -fx-outer-border;
+    -fx-faint-focus-color: transparent;
+}
+
+.button:focus-visible,
+.toggle-button:focus-visible,
+.radio-button:focus-visible > .radio,
+.check-box:focus-visible > .box,
+.menu-button:focus-visible,
+.choice-box:focus-visible,
+.color-picker.split-button:focus-visible > .color-picker-label,
+.combo-box-base:focus-visible,
+.slider:focus-visible .thumb {
+    -fx-focus-color: -fx-accent;
+}
+
 /* Default button styling (for primary actions) */
 .button:default {
     -fx-base: -fx-accent;
