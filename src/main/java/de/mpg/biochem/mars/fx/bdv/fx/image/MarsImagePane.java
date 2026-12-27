@@ -72,6 +72,7 @@ import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.InterpolationMode;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.View;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFXPane;
+import de.mpg.biochem.mars.fx.bdv.fx.PlayRange;
 import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay.ViewPosition;
 import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
@@ -191,6 +192,8 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 	// restored, by title. All others are the defaults.
 	private final Map<String, Map<String, String>> settings =
 		new LinkedHashMap<>();
+	// The timepoints to play of each record, by UID.
+	private final Map<String, PlayRange> playRanges = new LinkedHashMap<>();
 	// The display options when they were last changed or restored.
 	private Map<String, String> lastDisplay;
 	// Before any stored settings were used.
@@ -538,6 +541,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		shownSources = null;
 		loaded.set(false);
 		viewer.clearSources();
+		viewer.setPlayRange(null);
 		viewer.setMessage(message);
 	}
 
@@ -576,6 +580,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		if (opened != null && !opened.equals(newSources)) closeSources();
 		openedSources.put(metadata.getUID(), newSources);
 		metaUID = metadata.getUID();
+		if (!sameRecord) viewer.setPlayRange(null);
 		// Sources with a single timepoint are never corrected.
 		driftCorrected = recordSources.stream().anyMatch(source -> source
 			.getCorrectDrift() && !source.getSingleTimePointMode());
@@ -607,6 +612,7 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 					viewer.setMessage(null);
 					// They may have been imported meanwhile.
 					applySourceSettings(viewer);
+					viewer.setPlayRange(playRanges.get(metaUID));
 					loaded.set(true);
 					storeSourceSettings(false);
 					// One view, so that no other one is drawn before it.
@@ -722,6 +728,12 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 		viewer.addDisplayListener(() -> {
 			if (Platform.isFxApplicationThread()) displayEdited();
 			else Platform.runLater(this::displayEdited);
+		});
+		viewer.setPlayRangeListener(range -> {
+			// It belongs to the record shown.
+			if (metaUID == null || !loaded.get()) return;
+			if (range == null) playRanges.remove(metaUID);
+			else playRanges.put(metaUID, range);
 		});
 		viewer.setRendering(rendering);
 		viewer.setClickFinder(this::findClick);
@@ -1279,6 +1291,17 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			jGenerator.writeEndObject();
 		}
 		jGenerator.writeEndObject();
+		jGenerator.writeObjectFieldStart("playRanges");
+		for (Map.Entry<String, PlayRange> entry : playRanges.entrySet()) {
+			// The record may have been deleted.
+			if (archive != null && !archive.get().containsMetadata(entry.getKey()))
+				continue;
+			jGenerator.writeArrayFieldStart(entry.getKey());
+			jGenerator.writeNumber(entry.getValue().first());
+			jGenerator.writeNumber(entry.getValue().last());
+			jGenerator.writeEndArray();
+		}
+		jGenerator.writeEndObject();
 		jGenerator.writeEndObject();
 	}
 
@@ -1305,6 +1328,20 @@ public class MarsImagePane extends BorderPane implements MarsBdvView,
 			sidePanelVisible = jParser.getBooleanValue();
 			if (viewerPane != null) viewerPane.setSidePanelVisible(
 				sidePanelVisible);
+			return true;
+		}
+		if ("playRanges".equals(field)) {
+			while (jParser.nextToken() != JsonToken.END_OBJECT) {
+				final String uid = jParser.getCurrentName();
+				jParser.nextToken();
+				final List<Integer> values = new ArrayList<>();
+				while (jParser.nextToken() != JsonToken.END_ARRAY)
+					values.add(jParser.getIntValue());
+				if (values.size() == 2) playRanges.put(uid, new PlayRange(values.get(0),
+					values.get(1)));
+			}
+			if (viewer != null && loaded.get()) viewer.setPlayRange(playRanges.get(
+				metaUID));
 			return true;
 		}
 		if (!"sections".equals(field)) return false;

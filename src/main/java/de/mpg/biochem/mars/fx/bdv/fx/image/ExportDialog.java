@@ -44,7 +44,9 @@ import bdv.tools.brightness.ConverterSetup;
 import bdv.viewer.Source;
 import bdv.viewer.SourceAndConverter;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
+import de.mpg.biochem.mars.fx.bdv.fx.IntegerSpinner;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX;
+import de.mpg.biochem.mars.fx.bdv.fx.PlayRange;
 import de.mpg.biochem.mars.fx.dialogs.RoverErrorDialog;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
 import de.mpg.biochem.mars.fx.util.MarsThemeManager;
@@ -61,12 +63,10 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.Spinner;
-import javafx.scene.control.SpinnerValueFactory;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
-import javafx.util.StringConverter;
 
 /**
  * Asks what to export after a region was selected: the exact region, the
@@ -111,13 +111,16 @@ class ExportDialog extends Dialog<ButtonType> {
 
 		final int minX = (int) range.min(0), maxX = (int) range.max(0);
 		final int minY = (int) range.min(1), maxY = (int) range.max(1);
-		x = spinner(minX, maxX, region.min(0));
-		y = spinner(minY, maxY, region.min(1));
-		width = spinner(1, (int) range.dimension(0), region.dimension(0));
-		height = spinner(1, (int) range.dimension(1), region.dimension(1));
+		x = IntegerSpinner.create(minX, maxX, region.min(0));
+		y = IntegerSpinner.create(minY, maxY, region.min(1));
+		width = IntegerSpinner.create(1, (int) range.dimension(0), region.dimension(0));
+		height = IntegerSpinner.create(1, (int) range.dimension(1), region.dimension(1));
 		final int maxT = viewer.state().getNumTimepoints() - 1;
-		firstT = spinner(0, maxT, 0);
-		lastT = spinner(0, maxT, maxT);
+		final PlayRange played = viewer.getPlayRange();
+		firstT = IntegerSpinner.create(0, maxT, played == null ? 0 : played
+			.first());
+		lastT = IntegerSpinner.create(0, maxT, played == null ? maxT : played
+			.last());
 
 		final GridPane grid = new GridPane();
 		grid.setHgap(8);
@@ -165,46 +168,6 @@ class ExportDialog extends Dialog<ButtonType> {
 		for (Spinner<Integer> spinner : List.of(x, y, width, height, firstT, lastT))
 			spinner.valueProperty().addListener((ob, o, n) -> updateSize());
 		updateSize();
-	}
-
-	private Spinner<Integer> spinner(final int min, final int max,
-		final long value)
-	{
-		final SpinnerValueFactory.IntegerSpinnerValueFactory factory =
-			new SpinnerValueFactory.IntegerSpinnerValueFactory(min, max, (int) Math
-				.max(min, Math.min(max, value)));
-		factory.setConverter(new StringConverter<Integer>() {
-
-			@Override
-			public String toString(final Integer number) {
-				return number == null ? "" : number.toString();
-			}
-
-			@Override
-			public Integer fromString(final String text) {
-				try {
-					return Math.max(min, Math.min(max, Integer.parseInt(text.trim())));
-				}
-				catch (NumberFormatException e) {
-					return factory.getValue();
-				}
-			}
-		});
-		final Spinner<Integer> spinner = new Spinner<>(factory);
-		spinner.setEditable(true);
-		spinner.setPrefWidth(100);
-		spinner.focusedProperty().addListener((ob, o, focused) -> {
-			if (!focused) commit(spinner);
-		});
-		return spinner;
-	}
-
-	private static void commit(final Spinner<Integer> spinner) {
-		final SpinnerValueFactory<Integer> factory = spinner.getValueFactory();
-		factory.setValue(factory.getConverter().fromString(spinner.getEditor()
-			.getText()));
-		spinner.getEditor().setText(factory.getConverter().toString(factory
-			.getValue()));
 	}
 
 	private void updateSize() {
@@ -265,7 +228,7 @@ class ExportDialog extends Dialog<ButtonType> {
 
 	private void export(final MarsImagePane pane, final Window owner) {
 		for (Spinner<Integer> spinner : List.of(x, y, width, height, firstT, lastT))
-			commit(spinner);
+			IntegerSpinner.commit(spinner);
 		final List<ImageExport.Channel> channels = getChannels();
 		final Interval region = getRegion();
 		final int first = firstT.getValue();

@@ -115,6 +115,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Slider;
@@ -227,6 +228,7 @@ public class MarsViewerFX extends BorderPane {
 	private final Pane canvasPane;
 	private final ImageView imageView;
 	private final Slider timeSlider;
+	private final PlayRangeSlider playRangeSlider;
 	private final Label timeLabel;
 	private final HBox timeBar;
 	private final Label statsLabel;
@@ -326,6 +328,9 @@ public class MarsViewerFX extends BorderPane {
 	private final CheckMenuItem playLoop = new CheckMenuItem("Loop");
 	private volatile int playSpeed = DEFAULT_PLAY_SPEED;
 	private volatile boolean looping = true;
+	// Null to play all timepoints.
+	private volatile PlayRange playRange;
+	private Consumer<PlayRange> playRangeListener = range -> {};
 	// Not null while playing.
 	private volatile Thread player;
 
@@ -445,7 +450,12 @@ public class MarsViewerFX extends BorderPane {
 		timeSlider.setMinorTickCount(0);
 		timeSlider.setSnapToTicks(true);
 		timeSlider.setFocusTraversable(false);
-		HBox.setHgrow(timeSlider, Priority.ALWAYS);
+		playRangeSlider = new PlayRangeSlider(timeSlider, range -> {
+			playRange = range;
+			updatePlayButton();
+			playRangeListener.accept(range);
+		});
+		HBox.setHgrow(playRangeSlider, Priority.ALWAYS);
 		timeSlider.valueProperty().addListener((ob, o, n) -> {
 			if (updatingTimeSlider) return;
 			final int t = (int) Math.round(n.doubleValue());
@@ -462,9 +472,10 @@ public class MarsViewerFX extends BorderPane {
 		fullViewButton.setOnAction(e -> setFullView());
 
 		buildPlayButton();
-		timeBar = new HBox(6, playButton, timeSlider, timeLabel, fullViewButton);
+		timeBar = new HBox(6, playButton, playRangeSlider, timeLabel,
+			fullViewButton);
 		timeBar.setAlignment(Pos.CENTER_LEFT);
-		timeBar.setPadding(new Insets(4, 6, 4, 6));
+		timeBar.setPadding(new Insets(1, 6, 1, 6));
 		setBottom(timeBar);
 
 		state.changeListeners().add(this::viewerStateChanged);
@@ -1795,7 +1806,9 @@ public class MarsViewerFX extends BorderPane {
 			menu.getItems().add(item);
 		}
 		playLoop.setOnAction(e -> setLooping(playLoop.isSelected()));
-		menu.getItems().addAll(new SeparatorMenuItem(), playLoop);
+		final MenuItem rangeItem = new MenuItem("Set Range...");
+		rangeItem.setOnAction(e -> playRangeSlider.showDialog());
+		menu.getItems().addAll(new SeparatorMenuItem(), playLoop, rangeItem);
 		playButton.setContextMenu(menu);
 		updatePlayButton();
 	}
@@ -1803,7 +1816,9 @@ public class MarsViewerFX extends BorderPane {
 	private void updatePlayButton() {
 		playButton.setGraphic(ActionUtils.icon(isPlaying() ? Material.PAUSE
 			: Material.PLAY_ARROW, "1.1em"));
-		playTooltip.setText((isPlaying() ? "Pause" : "Play") + " (" + playSpeed +
+		final PlayRange range = getPlayRange();
+		playTooltip.setText((isPlaying() ? "Pause" : "Play") + (range == null ? ""
+			: " t = " + range.first() + " to " + range.last()) + " (" + playSpeed +
 			" fps). Right-click to change the speed.");
 		playSpeeds.getToggles().forEach(item -> item.setSelected(item.getUserData()
 			.equals(playSpeed)));
@@ -1835,20 +1850,46 @@ public class MarsViewerFX extends BorderPane {
 		if (changed) displayListeners.forEach(Runnable::run);
 	}
 
+	/** The timepoints that are played, or null if all are. */
+	public PlayRange getPlayRange() {
+		final PlayRange range = playRange;
+		return range == null ? null : range.limitTo(state.getNumTimepoints());
+	}
+
+	/**
+	 * Sets the timepoints that are played, or null for all. The others can still
+	 * be selected with the slider. Must be called on the JavaFX thread.
+	 */
+	public void setPlayRange(final PlayRange range) {
+		playRange = range == null ? null : range.limitTo(state
+			.getNumTimepoints());
+		playRangeSlider.setRange(playRange);
+		updatePlayButton();
+	}
+
+	/** Sets what is told when the user changed the timepoints to play. */
+	public void setPlayRangeListener(final Consumer<PlayRange> listener) {
+		playRangeListener = listener;
+	}
+
 	public boolean isPlaying() {
 		return player != null;
 	}
 
 	/**
 	 * Shows one timepoint after the other, starting with the current one, or the
-	 * first one if the last one is shown. Each is loaded before it is shown, so
+	 * first one to play if the last one or one outside the range is shown. Each is loaded before it is shown, so
 	 * playing is slower if the images can't be loaded in time.
 	 */
 	public void play() {
 		if (isPlaying() || disposed || !rendering || state
 			.getNumTimepoints() <= 1) return;
-		if (state.getCurrentTimepoint() >= state.getNumTimepoints() - 1) state
-			.setCurrentTimepoint(0);
+		final PlayRange range = getPlayRange();
+		final int first = range == null ? 0 : range.first();
+		final int last = range == null ? state.getNumTimepoints() - 1 : range
+			.last();
+		final int t = state.getCurrentTimepoint();
+		if (t < first || t >= last) state.setCurrentTimepoint(first);
 		final Thread thread = new Thread(this::playTimepoints,
 			"MarsViewerFX player");
 		thread.setDaemon(true);
@@ -1873,9 +1914,13 @@ public class MarsViewerFX extends BorderPane {
 		try {
 			while (!stopped.getAsBoolean()) {
 				final int t = state.getCurrentTimepoint();
-				final boolean last = t >= state.getNumTimepoints() - 1;
+				// The range can be changed meanwhile.
+				final PlayRange range = getPlayRange();
+				final int first = range == null ? 0 : range.first();
+				final boolean last = t >= (range == null ? state.getNumTimepoints() - 1
+					: range.last());
 				if (last && !looping) break;
-				final int next = last ? 0 : t + 1;
+				final int next = last || t < first ? first : t + 1;
 				preload(next, stopped);
 				// In short steps, since the speed can be changed meanwhile.
 				long wait;
