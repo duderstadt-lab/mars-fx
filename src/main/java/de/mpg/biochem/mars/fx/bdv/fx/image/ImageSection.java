@@ -39,6 +39,7 @@ import java.util.function.Supplier;
 import org.scijava.command.DynamicCommand;
 
 import de.mpg.biochem.mars.fx.bdv.fx.ViewerOverlay;
+import de.mpg.biochem.mars.fx.controls.ColorButton;
 import de.mpg.biochem.mars.fx.dialogs.CommandHost;
 import de.mpg.biochem.mars.fx.dialogs.CommandPanel;
 import de.mpg.biochem.mars.fx.molecule.AbstractMoleculeArchiveFxFrame;
@@ -326,9 +327,7 @@ public abstract class ImageSection {
 	protected ColorPicker colorPicker(final String name, final Color color,
 		final Runnable onChange)
 	{
-		final ColorPicker picker = new ColorPicker(color);
-		picker.getStyleClass().add("button");
-		picker.setStyle("-fx-color-label-visible: false;");
+		final ColorPicker picker = new ColorButton(color);
 		final Runnable changed = unlessRestoring(onChange);
 		picker.valueProperty().addListener((ob, o, n) -> changed.run());
 		getters.put(name, () -> picker.getValue().toString());

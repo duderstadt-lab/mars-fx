@@ -29,7 +29,6 @@
 
 package de.mpg.biochem.mars.fx.molecule;
 
-import com.jfoenix.controls.JFXColorPicker;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,8 +38,10 @@ import org.controlsfx.control.textfield.CustomTextField;
 
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 
+import de.mpg.biochem.mars.fx.controls.ColorButton;
 import de.mpg.biochem.mars.fx.dialogs.RoverErrorDialog;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
+import de.mpg.biochem.mars.fx.util.Tables;
 import de.mpg.biochem.mars.fx.event.MoleculeArchiveEvent;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.MarsRecord;
@@ -58,6 +59,7 @@ import javafx.geometry.Insets;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableCell;
@@ -221,10 +223,9 @@ public abstract class AbstractRegionOfInterestTable {
 		endColumn.setStyle("-fx-alignment: CENTER-LEFT;");
 		regionTable.getColumns().add(endColumn);
 
-		TableColumn<MarsRegion, JFXColorPicker> colorColumn = new TableColumn<>(
+		TableColumn<MarsRegion, ColorPicker> colorColumn = new TableColumn<>(
 			"Color");
 		colorColumn.setCellValueFactory(cellData -> {
-			JFXColorPicker colorPicker = new JFXColorPicker();
 			Color color = Color.web("rgba(50,50,50,0.2)");
 			try {
 				color = Color.web(cellData.getValue().getColor());
@@ -236,15 +237,21 @@ public abstract class AbstractRegionOfInterestTable {
 			catch (IllegalArgumentException e2) {
 				// e2.printStackTrace();
 			}
-			colorPicker.setValue(color);
+			final MarsRegion region = cellData.getValue();
+			final ColorPicker colorPicker = new ColorButton(withOpacity(color, region
+				.getOpacity()));
 			colorPicker.setOnAction(action -> {
-				Color c = colorPicker.getValue();
-				cellData.getValue().setColor(c.toString());
+				final Color picked = colorPicker.getValue();
+				// The ready-made colors are opaque, so those keep the opacity.
+				if (picked.getOpacity() < 1) region.setOpacity(Math.round(picked
+					.getOpacity() * 1000) / 1000d);
+				region.setColor(withOpacity(picked, region.getOpacity()).toString());
+				updateRegion();
 			});
 
 			return new ReadOnlyObjectWrapper<>(colorPicker);
 		});
-		colorColumn.setMinWidth(50);
+		colorColumn.setMinWidth(70);
 		colorColumn.setSortable(false);
 		colorColumn.setStyle("-fx-alignment: CENTER;");
 		regionTable.getColumns().add(colorColumn);
@@ -256,6 +263,7 @@ public abstract class AbstractRegionOfInterestTable {
 			try {
 				double num = Double.valueOf(event.getNewValue());
 				event.getRowValue().setOpacity(num);
+				updateRegion();
 			}
 			catch (NumberFormatException e) {
 				// Do nothing for the moment...
@@ -272,6 +280,7 @@ public abstract class AbstractRegionOfInterestTable {
 		regionTable.getColumns().add(opacityColumn);
 
 		regionTable.setItems(regionRowList);
+		Tables.deselectOnBackgroundClick(regionTable);
 		regionTable.setEditable(true);
 
 		Button addButton = new Button();
@@ -336,6 +345,19 @@ public abstract class AbstractRegionOfInterestTable {
 			});
 
 		addEventHandlers();
+	}
+
+	/** The color as the plot shows it, which ignores the opacity of the color. */
+	private static Color withOpacity(final Color color, final double opacity) {
+		return Color.color(color.getRed(), color.getGreen(), color.getBlue(), Double
+			.isNaN(opacity) ? 1 : Math.max(0, Math.min(1, opacity)));
+	}
+
+	/** Shows a new color or opacity in the table and the plot. */
+	private void updateRegion() {
+		fireIndicatorChangedEvent();
+		// Later, as this replaces the color picker that is still in use.
+		Platform.runLater(regionTable::refresh);
 	}
 
 	public Node getNode() {

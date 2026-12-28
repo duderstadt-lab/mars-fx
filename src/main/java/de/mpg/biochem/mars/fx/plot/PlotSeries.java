@@ -31,13 +31,12 @@ package de.mpg.biochem.mars.fx.plot;
 
 import java.util.ArrayList;
 
-import com.jfoenix.controls.JFXCheckBox;
-import com.jfoenix.controls.JFXColorPicker;
-import com.jfoenix.controls.JFXTextField;
-
 import io.fair_acc.chartfx.XYChart;
+import de.mpg.biochem.mars.fx.controls.ColorButton;
 import de.mpg.biochem.mars.molecule.AbstractJsonConvertibleRecord;
 import io.fair_acc.dataset.utils.DataSetStyleBuilder;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.ListCell;
@@ -51,9 +50,9 @@ public class PlotSeries extends AbstractJsonConvertibleRecord {
 
 	private ComboBox<String> yColumnField, xColumnField, typeField;
 	private ComboBox<String> lineStyle;
-	private JFXColorPicker colorField, segmentColorField;
-	private JFXTextField widthField, segmentsWidthField;
-	private JFXCheckBox drawSegmentsColumn;
+	private ColorPicker colorField, segmentColorField;
+	private StrokeField widthField, segmentsWidthField;
+	private CheckBox drawSegmentsColumn;
 	private RadioButton chartTracking;
 
 	private XYChart chart;
@@ -85,12 +84,12 @@ public class PlotSeries extends AbstractJsonConvertibleRecord {
 		xColumnField = new ComboBox<>();
 		yColumnField = new ComboBox<>();
 		lineStyle = new ComboBox<>();
-		colorField = new JFXColorPicker();
-		widthField = new JFXTextField();
+		colorField = new ColorButton(Color.BLACK);
+		widthField = new StrokeField("1.0");
 
-		drawSegmentsColumn = new JFXCheckBox();
-		segmentColorField = new JFXColorPicker();
-		segmentsWidthField = new JFXTextField();
+		drawSegmentsColumn = new CheckBox();
+		segmentColorField = new ColorButton(Color.RED);
+		segmentsWidthField = new StrokeField("1.0");
 	}
 
 	void load() {
@@ -133,16 +132,6 @@ public class PlotSeries extends AbstractJsonConvertibleRecord {
 			};
 		lineStyle.setCellFactory(cellFactory);
 		lineStyle.setButtonCell(cellFactory.call(null));
-
-		// colorField.setPrefWidth(50);
-
-		widthField.setText("1.0");
-		// widthField.setPrefWidth(30);
-
-		// segmentColorField.setPrefWidth(50);
-
-		segmentsWidthField.setText("1.0");
-		// segmentsWidthField.setPrefWidth(50);
 
 		setDefaults();
 	}
@@ -196,11 +185,11 @@ public class PlotSeries extends AbstractJsonConvertibleRecord {
 		return lineStyle.getSelectionModel().getSelectedItem();
 	}
 
-	public JFXColorPicker getColorField() {
+	public ColorPicker getColorField() {
 		return colorField;
 	}
 
-	public JFXColorPicker getSegmentsColorField() {
+	public ColorPicker getSegmentsColorField() {
 		return segmentColorField;
 	}
 
@@ -228,23 +217,23 @@ public class PlotSeries extends AbstractJsonConvertibleRecord {
 		return chart;
 	}
 
-	public JFXCheckBox getDrawSegmentsField() {
+	public CheckBox getDrawSegmentsField() {
 		return drawSegmentsColumn;
 	}
 
-	public JFXTextField getWidthField() {
+	public StrokeField getWidthField() {
 		return widthField;
 	}
 
 	public String getWidth() {
-		return widthField.getText();
+		return widthField.getStroke();
 	}
 
 	public String getSegmentsWidth() {
-		return segmentsWidthField.getText();
+		return segmentsWidthField.getStroke();
 	}
 
-	public JFXTextField getSegmentsWidthField() {
+	public StrokeField getSegmentsWidthField() {
 		return segmentsWidthField;
 	}
 
@@ -300,7 +289,7 @@ public class PlotSeries extends AbstractJsonConvertibleRecord {
 				jParser.getText())));
 
 		setJsonField("stroke", jGenerator -> jGenerator.writeStringField("stroke",
-			getWidth()), jParser -> getWidthField().setText(jParser.getText()));
+			getWidth()), jParser -> getWidthField().setStroke(jParser.getText()));
 
 		setJsonField("showSegments", jGenerator -> jGenerator.writeBooleanField(
 			"showSegments", drawSegments()), jParser -> getDrawSegmentsField()
@@ -313,7 +302,7 @@ public class PlotSeries extends AbstractJsonConvertibleRecord {
 
 		setJsonField("segmentsStroke", jGenerator -> jGenerator.writeStringField(
 			"segmentsStroke", getSegmentsWidth()), jParser -> getSegmentsWidthField()
-				.setText(jParser.getText()));
+				.setStroke(jParser.getText()));
 
 		/*
 		 * 
@@ -341,7 +330,7 @@ public class PlotSeries extends AbstractJsonConvertibleRecord {
 		setJsonField("Color", null, jParser -> getColorField().setValue(Color.web(
 			jParser.getText())));
 
-		setJsonField("Stroke", null, jParser -> getWidthField().setText(jParser
+		setJsonField("Stroke", null, jParser -> getWidthField().setStroke(jParser
 			.getText()));
 
 		setJsonField("ShowSegments", null, jParser -> getDrawSegmentsField()
@@ -351,7 +340,7 @@ public class PlotSeries extends AbstractJsonConvertibleRecord {
 			.setValue(Color.web(jParser.getText())));
 
 		setJsonField("SegmentsStroke", null, jParser -> getSegmentsWidthField()
-			.setText(jParser.getText()));
+			.setStroke(jParser.getText()));
 
 	}
 }

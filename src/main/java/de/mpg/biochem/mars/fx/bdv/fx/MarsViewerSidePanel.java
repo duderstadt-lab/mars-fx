@@ -46,6 +46,7 @@ import bdv.viewer.ViewerStateChange;
 import de.mpg.biochem.mars.fx.bdv.ImageFilter;
 import de.mpg.biochem.mars.fx.bdv.LutColorConverter;
 import de.mpg.biochem.mars.fx.bdv.fx.MarsViewerFX.InterpolationMode;
+import de.mpg.biochem.mars.fx.controls.ColorButton;
 import de.mpg.biochem.mars.fx.util.FijiLuts;
 import de.mpg.biochem.mars.fx.util.ScrollPanes;
 import javafx.application.Platform;
@@ -292,7 +293,7 @@ public class MarsViewerSidePanel extends BorderPane {
 		final SourceAndConverter<?> soc;
 		final HBox box;
 		final CheckBox visible = new CheckBox();
-		final ColorPicker color = new ColorPicker();
+		final ColorPicker color = new ColorButton(Color.WHITE);
 		final ImageView lutPreview = new ImageView();
 		boolean syncing = false;
 
@@ -307,8 +308,6 @@ public class MarsViewerSidePanel extends BorderPane {
 				if (!syncing) viewer.state().setSourceActive(soc, n);
 			});
 
-			color.getStyleClass().add("button");
-			color.setStyle("-fx-color-label-visible: false;");
 			color.setTooltip(new Tooltip(
 				"Color. Picking one replaces the source's LUT."));
 			color.setDisable(setup == null || !setup.supportsColor());

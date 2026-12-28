@@ -37,13 +37,10 @@ import java.util.Set;
 
 import org.controlsfx.control.ToggleSwitch;
 
-import com.jfoenix.controls.JFXCheckBox;
-import com.jfoenix.controls.JFXColorPicker;
-import com.jfoenix.controls.JFXTextField;
-
 import io.fair_acc.chartfx.XYChart;
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
+import de.mpg.biochem.mars.fx.util.Tables;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -52,6 +49,8 @@ import javafx.collections.ObservableList;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.RadioButton;
@@ -322,26 +321,26 @@ public class DatasetOptionsPane extends VBox {
 		plotPropertiesTable.getColumns().add(lineStyleColumn);
 		lineStyleColumn.setStyle("-fx-alignment: CENTER;");
 
-		TableColumn<PlotSeries, JFXColorPicker> colorColumn = new TableColumn<>(
+		TableColumn<PlotSeries, ColorPicker> colorColumn = new TableColumn<>(
 			"Color");
 		colorColumn.setCellValueFactory(cellData -> new ReadOnlyObjectWrapper<>(
 			cellData.getValue().getColorField()));
-		colorColumn.setMinWidth(100);
+		colorColumn.setMinWidth(70);
 		colorColumn.setSortable(false);
 		plotPropertiesTable.getColumns().add(colorColumn);
 		colorColumn.setStyle("-fx-alignment: CENTER;");
 
-		TableColumn<PlotSeries, JFXTextField> strokeColumn = new TableColumn<>(
+		TableColumn<PlotSeries, StrokeField> strokeColumn = new TableColumn<>(
 			"Stroke");
 		strokeColumn.setCellValueFactory(cellData -> new ReadOnlyObjectWrapper<>(
 			cellData.getValue().getWidthField()));
-		strokeColumn.setMinWidth(30);
+		strokeColumn.setMinWidth(70);
 		strokeColumn.setSortable(false);
 		plotPropertiesTable.getColumns().add(strokeColumn);
 		strokeColumn.setStyle("-fx-alignment: CENTER;");
 
 		if (!marsTableDisplay) {
-			TableColumn<PlotSeries, JFXCheckBox> drawSegmentsColumn =
+			TableColumn<PlotSeries, CheckBox> drawSegmentsColumn =
 				new TableColumn<>("Segments");
 			drawSegmentsColumn.setMinWidth(40);
 			drawSegmentsColumn.setCellValueFactory(
@@ -351,7 +350,7 @@ public class DatasetOptionsPane extends VBox {
 			plotPropertiesTable.getColumns().add(drawSegmentsColumn);
 			drawSegmentsColumn.setStyle("-fx-alignment: CENTER;");
 
-			TableColumn<PlotSeries, JFXColorPicker> segmentsColorColumn =
+			TableColumn<PlotSeries, ColorPicker> segmentsColorColumn =
 				new TableColumn<>("Segment Color");
 			segmentsColorColumn.setMinWidth(110);
 			segmentsColorColumn.setCellValueFactory(
@@ -361,7 +360,7 @@ public class DatasetOptionsPane extends VBox {
 			plotPropertiesTable.getColumns().add(segmentsColorColumn);
 			segmentsColorColumn.setStyle("-fx-alignment: CENTER;");
 
-			TableColumn<PlotSeries, JFXTextField> segmentsStrokeColumn =
+			TableColumn<PlotSeries, StrokeField> segmentsStrokeColumn =
 				new TableColumn<>("Segment Stroke");
 			segmentsStrokeColumn.setCellValueFactory(
 				cellData -> new ReadOnlyObjectWrapper<>(cellData.getValue()
@@ -373,6 +372,7 @@ public class DatasetOptionsPane extends VBox {
 		}
 
 		plotPropertiesTable.setItems(plotSeriesList);
+		Tables.deselectOnBackgroundClick(plotPropertiesTable);
 
 		addButton = new Button();
 		addButton.setGraphic(ActionUtils.icon(FontAwesome.PLUS, "1.0em"));

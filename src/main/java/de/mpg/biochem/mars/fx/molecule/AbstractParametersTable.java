@@ -29,7 +29,6 @@
 
 package de.mpg.biochem.mars.fx.molecule;
 
-import com.jfoenix.controls.JFXCheckBox;
 
 import java.util.LinkedHashMap;
 
@@ -40,6 +39,7 @@ import org.kordamp.ikonli.fontawesome.FontAwesome;
 import de.mpg.biochem.mars.fx.dialogs.RoverErrorDialog;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import de.mpg.biochem.mars.fx.util.EditCell;
+import de.mpg.biochem.mars.fx.util.Tables;
 import de.mpg.biochem.mars.molecule.MarsRecord;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -49,6 +49,7 @@ import javafx.geometry.Insets;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableCell;
@@ -57,7 +58,6 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.paint.Color;
 
 public abstract class AbstractParametersTable {
 
@@ -191,7 +191,7 @@ public abstract class AbstractParametersTable {
 
 		valueColumn.setCellFactory(param -> new TableCell<ParameterRow, String>() {
 
-			private JFXCheckBox checkbox;
+			private CheckBox checkbox;
 			private TextField textField;
 
 			@Override
@@ -242,9 +242,7 @@ public abstract class AbstractParametersTable {
 						setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
 					}
 					else if (row.getType() == 2) {
-						if (checkbox == null) checkbox = new JFXCheckBox();
-						checkbox.setCheckedColor(Color.valueOf("black"));
-						checkbox.setCenterShape(true);
+						if (checkbox == null) checkbox = new CheckBox();
 						checkbox.setSelected(record.getBooleanParameter(row.getName()));
 						checkbox.setOnAction(e -> {
 							record.setParameter(row.getName(), checkbox.isSelected());
@@ -287,6 +285,7 @@ public abstract class AbstractParametersTable {
 		parameterTable.getColumns().add(valueColumn);
 
 		parameterTable.setItems(parameterRowList);
+		Tables.deselectOnBackgroundClick(parameterTable);
 		parameterTable.setEditable(true);
 
 		Button addButton = new Button();

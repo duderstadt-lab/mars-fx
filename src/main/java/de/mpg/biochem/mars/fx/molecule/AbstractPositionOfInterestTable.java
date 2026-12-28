@@ -29,7 +29,6 @@
 
 package de.mpg.biochem.mars.fx.molecule;
 
-import com.jfoenix.controls.JFXColorPicker;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,8 +38,10 @@ import org.controlsfx.control.textfield.CustomTextField;
 
 import org.kordamp.ikonli.fontawesome.FontAwesome;
 
+import de.mpg.biochem.mars.fx.controls.ColorButton;
 import de.mpg.biochem.mars.fx.dialogs.RoverErrorDialog;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
+import de.mpg.biochem.mars.fx.util.Tables;
 import de.mpg.biochem.mars.fx.event.MoleculeArchiveEvent;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.MarsRecord;
@@ -58,6 +59,7 @@ import javafx.geometry.Insets;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableCell;
@@ -203,10 +205,9 @@ public abstract class AbstractPositionOfInterestTable {
 		positionColumn.setStyle("-fx-alignment: CENTER-LEFT;");
 		positionTable.getColumns().add(positionColumn);
 
-		TableColumn<MarsPosition, JFXColorPicker> colorColumn = new TableColumn<>(
+		TableColumn<MarsPosition, ColorPicker> colorColumn = new TableColumn<>(
 			"Color");
 		colorColumn.setCellValueFactory(cellData -> {
-			JFXColorPicker colorPicker = new JFXColorPicker();
 			Color color = Color.web("rgba(50,50,50,0.2)");
 			try {
 				color = Color.web(cellData.getValue().getColor());
@@ -218,7 +219,7 @@ public abstract class AbstractPositionOfInterestTable {
 			catch (IllegalArgumentException e2) {
 				// e2.printStackTrace();
 			}
-			colorPicker.setValue(color);
+			final ColorPicker colorPicker = new ColorButton(color);
 			colorPicker.setOnAction(action -> {
 				Color c = colorPicker.getValue();
 				cellData.getValue().setColor(c.toString());
@@ -227,7 +228,7 @@ public abstract class AbstractPositionOfInterestTable {
 
 			return new ReadOnlyObjectWrapper<>(colorPicker);
 		});
-		colorColumn.setMinWidth(50);
+		colorColumn.setMinWidth(70);
 		colorColumn.setSortable(false);
 		colorColumn.setStyle("-fx-alignment: CENTER;");
 		positionTable.getColumns().add(colorColumn);
@@ -256,6 +257,7 @@ public abstract class AbstractPositionOfInterestTable {
 		positionTable.getColumns().add(strokeColumn);
 
 		positionTable.setItems(positionRowList);
+		Tables.deselectOnBackgroundClick(positionTable);
 		positionTable.setEditable(true);
 
 		Button addButton = new Button();
