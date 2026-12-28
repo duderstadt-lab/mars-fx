@@ -328,6 +328,8 @@ public class TracksWidget extends AbstractChartWidget implements SciJavaPlugin,
 			arrangement.get());
 		values.put("other_x", ScriptTemplates.quote(String.valueOf(getX(
 			otherName == null ? y.get() : otherName))));
+		values.put("other_start", otherName == null || TrackColumns.isSameKind(y
+			.get(), otherName) ? "False" : "True");
 		values.put("highlight", ScriptTemplates.quote(AVERAGE.equals(highlight
 			.get()) ? "average" : LONGEST.equals(highlight.get()) ? "longest"
 				: "nothing"));

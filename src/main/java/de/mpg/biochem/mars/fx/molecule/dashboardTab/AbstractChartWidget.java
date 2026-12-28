@@ -52,6 +52,7 @@ import de.mpg.biochem.mars.fx.dashboard.AbstractDashboard;
 import de.mpg.biochem.mars.fx.dashboard.AbstractDashboardWidget;
 import de.mpg.biochem.mars.fx.dashboard.ScriptTemplates;
 import de.mpg.biochem.mars.fx.dashboard.WidgetLanguage;
+import de.mpg.biochem.mars.fx.event.AddDocumentEvent;
 import de.mpg.biochem.mars.fx.event.DashboardChangedEvent;
 import de.mpg.biochem.mars.fx.plot.tools.MarsNumericAxis;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
@@ -75,9 +76,12 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBase;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.AnchorPane;
@@ -234,19 +238,25 @@ public abstract class AbstractChartWidget extends AbstractDashboardWidget
 		settingsButton.getStyleClass().add("flat-button");
 		settingsButton.setTooltip(new Tooltip("Select what the chart shows"));
 		settingsButton.setOnAction(e -> toggle(settings, settingsButton));
-		final Button scriptButton = new Button("Code", ActionUtils.icon(CODE_16,
-			"1.0em"));
-		scriptButton.getStyleClass().add("flat-button");
-		scriptButton.setTooltip(new Tooltip(
-			"Open this chart as a Python script in a new widget"));
-		scriptButton.setOnAction(e -> {
+		final MenuItem editItem = new MenuItem("Edit as Python script");
+		editItem.setOnAction(e -> {
 			if (parent instanceof AbstractDashboard && archive != null)
 				((AbstractDashboard<?>) parent).addScriptWidget(getScript());
 		});
+		final MenuItem commentsItem = new MenuItem("Copy to comments");
+		commentsItem.setOnAction(e -> {
+			if (archive != null) rootPane.fireEvent(new AddDocumentEvent(getLabel(),
+				getComment()));
+		});
+		final MenuButton scriptButton = new MenuButton("Code", ActionUtils.icon(
+			CODE_16, "1.0em"), editItem, commentsItem);
+		scriptButton.getStyleClass().add("flat-button");
+		scriptButton.setTooltip(new Tooltip(
+			"The Python script that makes this chart"));
 		final HBox buttons = new HBox(2, infoButton, settingsButton,
 			scriptButton);
 		// Only the icons if the user makes the widget narrow.
-		for (final Button button : List.of(settingsButton, scriptButton))
+		for (final ButtonBase button : List.of(settingsButton, scriptButton))
 			button.contentDisplayProperty().bind(Bindings.when(rootPane.widthProperty()
 				.lessThan(400).and(rootPane.widthProperty().greaterThan(0))).then(
 					ContentDisplay.GRAPHIC_ONLY).otherwise(ContentDisplay.LEFT));
@@ -284,6 +294,16 @@ public abstract class AbstractChartWidget extends AbstractDashboardWidget
 
 	/** The values for the script. */
 	protected abstract Map<String, String> getScriptValues();
+
+	/** A document for the comments with the chart as code block. */
+	String getComment() {
+		// Names of columns can have characters that mean something in Markdown.
+		final String description = getFullDescription().replaceAll(
+			"([\\\\`*_<>\\[\\]#])", "\\\\$1");
+		return "# " + getLabel() + "\n\n" + description +
+			"\n\n```python-image-widget\n" + getScript().stripTrailing() +
+			"\n```\n";
+	}
 
 	String getScript() {
 		return ScriptTemplates.get(ScriptTemplates.Data.ARCHIVE,
@@ -325,13 +345,16 @@ public abstract class AbstractChartWidget extends AbstractDashboardWidget
 	protected abstract String getDescription();
 
 	private void updateDescription() {
-		if (archive == null) return;
+		if (archive != null) descriptionLabel.setText(getFullDescription());
+	}
+
+	private String getFullDescription() {
 		final StringBuilder text = new StringBuilder(getDescription());
 		if (getRegion() != null) text.append(" Only the region ").append(getRegion())
 			.append(".");
 		if (getTag() != null) text.append(" Only molecules with the tag ").append(
 			getTag()).append(".");
-		descriptionLabel.setText(text.toString());
+		return text.toString();
 	}
 
 	/**

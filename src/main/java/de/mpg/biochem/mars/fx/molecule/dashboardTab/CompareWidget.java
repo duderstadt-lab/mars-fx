@@ -151,6 +151,6 @@ public class CompareWidget extends AbstractChartWidget implements SciJavaPlugin,
 
 	@Override
 	public String getLabel() {
-		return "Compare two values";
+		return "Compare values";
 	}
 }

@@ -133,6 +133,7 @@ final class ChartScripts {
 				putTracks(values, source.time(), column, null, TracksWidget
 					.getDefaultArrangement(source.shortColumn()));
 				values.put("other_x", values.get("x"));
+				values.put("other_start", "False");
 				values.put("highlight", "\"average\"");
 				break;
 			default:

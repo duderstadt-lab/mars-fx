@@ -43,6 +43,7 @@ import java.util.concurrent.ExecutionException;
 
 import org.scijava.Context;
 import org.scijava.module.ModuleException;
+import org.scijava.module.ModuleItem;
 import org.scijava.module.ModuleService;
 import org.scijava.plugin.Parameter;
 import org.scijava.script.ScriptInfo;
@@ -60,6 +61,13 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveWindow;
 import javafx.application.Platform;
 
 public class FencedCodeBlockMarkdownWidget {
+
+	/**
+	 * Size of figures in inches. Scripts from the dashboard get the size of their
+	 * widget there.
+	 */
+	private static final float FIGURE_WIDTH = 6;
+	private static final float FIGURE_HEIGHT = 4;
 
 	@Parameter
 	protected ScriptService scriptService;
@@ -160,8 +168,11 @@ public class FencedCodeBlockMarkdownWidget {
 	{
 		StringBuffer log = new StringBuffer();
 		try {
-			Map<String, Object> outputs = pythonService.run(script, module -> module
-				.setInputs(inputs), message -> {
+			Map<String, Object> outputs = pythonService.run(script, module -> {
+				module.setInputs(inputs);
+				setFigureSize(module, "width", FIGURE_WIDTH);
+				setFigureSize(module, "height", FIGURE_HEIGHT);
+			}, message -> {
 					log.append(message).append("\n");
 					archive.getWindow().logln(message);
 				});
@@ -179,6 +190,16 @@ public class FencedCodeBlockMarkdownWidget {
 			Thread.currentThread().interrupt();
 			return createError("The script was stopped.");
 		}
+	}
+
+	/** Sets the size of a figure, unless the script has its own. */
+	private static void setFigureSize(final ScriptModule module,
+		final String name, final float inches)
+	{
+		final ModuleItem<?> input = module.getInfo().getInput(name);
+		if (input != null && (input.getType() == Float.class || input
+			.getType() == float.class) && input.getDefaultValue() == null) module
+				.setInput(name, inches);
 	}
 
 	private static Map<String, Object> createError(String message) {

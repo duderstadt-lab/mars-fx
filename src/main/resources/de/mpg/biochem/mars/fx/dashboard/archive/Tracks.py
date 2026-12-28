@@ -12,6 +12,7 @@ x = {{x}}
 y = {{y}}
 other_x = {{other_x}}
 other = {{other}}  # A second column, or None
+other_start = {{other_start}}  # The second column starts at its own 0
 region = {{region}}  # Only this region. None for whole tracks.
 tag = {{tag}}  # Only molecules with this tag. None for all molecules.
 from_start = {{from_start}}  # Tracks start at 0
@@ -24,26 +25,25 @@ if len(uids) > max_tracks:
     uids = [uids[i * len(uids) // max_tracks] for i in range(max_tracks)]
 
 
-def place(track, start):
-    """Moves a track so that the track start begins at 0."""
+def place(track, x_start, y_start):
+    """Moves a track so that x_start begins at x = 0 and y_start at y = 0."""
     if not from_start:
         return track
-    first = start.x.idxmin()
-    turn = same_direction and len(start) > 1 and np.polyfit(start.x, start.y, 1)[0] < 0
-    return pd.DataFrame(
-        {"x": track.x - start.x[first], "y": (track.y - start.y[first]) * (-1 if turn else 1)}
-    )
+    x0 = x_start.x.min()
+    y0 = y_start.y[y_start.x.idxmin()]
+    turn = same_direction and len(y_start) > 1 and np.polyfit(y_start.x, y_start.y, 1)[0] < 0
+    return pd.DataFrame({"x": track.x - x0, "y": (track.y - y0) * (-1 if turn else 1)})
 
 
 main_tracks, other_tracks = [], []
 for uid in uids:
     molecule = archive[uid]
     tracks = [track for track in archive.tracks(molecule, x, y, region) if len(track)]
-    main_tracks += [place(track, track) for track in tracks]
+    main_tracks += [place(track, track, track) for track in tracks]
     if other is not None and tracks:
         # Stays where it is relative to the main track.
         other_tracks += [
-            place(track, tracks[0])
+            place(track, tracks[0], track if other_start else tracks[0])
             for track in archive.tracks(molecule, other_x, other, region)
             if len(track)
         ]

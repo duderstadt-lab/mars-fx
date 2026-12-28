@@ -90,7 +90,7 @@ public final class ScriptTemplates {
 		"Start", "Start script"), Map.entry("Tracks", "Tracks"), Map.entry(
 			"Distribution", "Distribution"), Map.entry("ParameterByGroup",
 				"Compare groups"), Map.entry("Fractions", "Fractions"), Map.entry(
-					"Compare", "Compare two values"), Map.entry("Survival",
+					"Compare", "Compare values"), Map.entry("Survival",
 						"Survival"), Map.entry("Text",
 							"Text"), Map.entry("Histogram", "Histogram of a column"), Map
 								.entry("JavaFX", "Interactive JavaFX chart"));
