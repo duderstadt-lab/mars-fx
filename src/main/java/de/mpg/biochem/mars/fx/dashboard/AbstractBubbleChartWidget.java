@@ -50,7 +50,6 @@ import de.mpg.biochem.mars.fx.plot.tools.MarsNumericAxis;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
-import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Region;
 
 public abstract class AbstractBubbleChartWidget extends AbstractScriptableWidget
@@ -71,47 +70,42 @@ public abstract class AbstractBubbleChartWidget extends AbstractScriptableWidget
 	public void initialize() {
 		super.initialize();
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			setContent(getIcon(), new BorderPane());
-		}
-		else {
-			xAxis = new MarsNumericAxis("");
-			xAxis.setMinorTickCount(0);
-			xAxis.setAutoRanging(true);
-			xAxis.setAutoRangeRounding(false);
+		xAxis = new MarsNumericAxis("");
+		xAxis.setMinorTickCount(0);
+		xAxis.setAutoRanging(true);
+		xAxis.setAutoRangeRounding(false);
 
-			yAxis = new MarsNumericAxis("");
-			yAxis.setMinorTickCount(0);
-			yAxis.setAutoRanging(true);
-			yAxis.setAutoRangeRounding(false);
+		yAxis = new MarsNumericAxis("");
+		yAxis.setMinorTickCount(0);
+		yAxis.setAutoRanging(true);
+		yAxis.setAutoRangeRounding(false);
 
-			bubbleChart = new XYChart(xAxis, yAxis);
-			bubbleChart.setAnimated(false);
-			bubbleChart.getRenderers().clear();
+		bubbleChart = new XYChart(xAxis, yAxis);
+		bubbleChart.setAnimated(false);
+		bubbleChart.getRenderers().clear();
 
-			bubbleChart.getPlugins().add(new MarsDataPointTracker());
+		bubbleChart.getPlugins().add(new MarsDataPointTracker());
 
-			datasets = new ArrayList<DefaultErrorDataSet>();
+		datasets = new ArrayList<DefaultErrorDataSet>();
 
-			renderer = new ErrorDataSetRenderer();
-			renderer.setPolyLineStyle(LineStyle.NONE);
-			renderer.setErrorStyle(ErrorStyle.NONE);
-			renderer.setDrawMarker(true);
-			renderer.setAssumeSortedData(false);
-			renderer.pointReductionProperty().set(false);
+		renderer = new ErrorDataSetRenderer();
+		renderer.setPolyLineStyle(LineStyle.NONE);
+		renderer.setErrorStyle(ErrorStyle.NONE);
+		renderer.setDrawMarker(true);
+		renderer.setAssumeSortedData(false);
+		renderer.pointReductionProperty().set(false);
 
-			bubbleChart.getRenderers().add(renderer);
-			bubbleChart.setLegendVisible(false);
-			bubbleChart.getGridRenderer().getHorizontalMajorGrid().setVisible(false);
-			bubbleChart.getGridRenderer().getVerticalMajorGrid().setVisible(false);
+		bubbleChart.getRenderers().add(renderer);
+		bubbleChart.setLegendVisible(false);
+		bubbleChart.getGridRenderer().getHorizontalMajorGrid().setVisible(false);
+		bubbleChart.getGridRenderer().getVerticalMajorGrid().setVisible(false);
 
-			// Prevent chartfx tools panel from opening by setting HiddenSidesPane to zero.
-			bubbleChart.getPlotArea().setTriggerDistance(0);
+		// Prevent chartfx tools panel from opening by setting HiddenSidesPane to zero.
+		bubbleChart.getPlotArea().setTriggerDistance(0);
 
-			bubbleChart.setPrefSize(100, 100);
-			bubbleChart.setPadding(new Insets(10, 20, 10, 10));
-			setContent(getIcon(), bubbleChart);
-		}
+		bubbleChart.setPrefSize(100, 100);
+		bubbleChart.setPadding(new Insets(10, 20, 10, 10));
+		setChart(getIcon(), bubbleChart);
 
 		rootPane.setMinSize(250, 250);
 		rootPane.setMaxSize(250, 250);
@@ -126,14 +120,8 @@ public abstract class AbstractBubbleChartWidget extends AbstractScriptableWidget
 			return;
 		}
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			if (!outputs.containsKey("imgsrc")) {
-				writeToLog("required output imgsrc is missing.");
-				return;
-			}
-
-			imgsrc = (String) outputs.get("imgsrc");
-			loadImage();
+		if (language == WidgetLanguage.PYTHON) {
+			showImage(outputs);
 			return;
 		}
 

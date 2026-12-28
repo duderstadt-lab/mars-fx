@@ -59,11 +59,11 @@ public class FencedCodeWidgetNodePostProcessor extends NodePostProcessor {
 			FencedCodeBlock fencedCodeBlockNode = (FencedCodeBlock) node;
 
 			if (fencedCodeBlockNode.getInfo().equals("python-image-widget"))
-				processFencedCodeBlockWidget(fencedCodeBlockNode, "Python (scyjava)",
-					"imgsrc");
+				processFencedCodeBlockWidget(fencedCodeBlockNode, "Python", "imgsrc");
+			else if (fencedCodeBlockNode.getInfo().equals("python-images-widget"))
+				processFencedCodeBlockWidget(fencedCodeBlockNode, "Python", "imgsrcs");
 			else if (fencedCodeBlockNode.getInfo().equals("python-html-widget"))
-				processFencedCodeBlockWidget(fencedCodeBlockNode, "Python (scyjava)",
-					"html");
+				processFencedCodeBlockWidget(fencedCodeBlockNode, "Python", "html");
 			else if (fencedCodeBlockNode.getInfo().equals("groovy-image-widget"))
 				processFencedCodeBlockWidget(fencedCodeBlockNode, "Groovy", "imgsrc");
 			else if (fencedCodeBlockNode.getInfo().equals("groovy-images-widget"))

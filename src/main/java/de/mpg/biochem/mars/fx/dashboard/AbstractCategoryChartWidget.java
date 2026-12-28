@@ -47,7 +47,6 @@ import de.mpg.biochem.mars.fx.plot.tools.MarsNumericAxis;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
-import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Region;
 
 public abstract class AbstractCategoryChartWidget extends
@@ -65,49 +64,44 @@ public abstract class AbstractCategoryChartWidget extends
 	public void initialize() {
 		super.initialize();
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			setContent(getIcon(), new BorderPane());
-		}
-		else {
-			xAxis = new CategoryAxis("Category");
-			xAxis.setUnit(null);
-			xAxis.setAutoRangePadding(0.2);
-			xAxis.setOverlapPolicy(AxisLabelOverlapPolicy.SHIFT_ALT);
+		xAxis = new CategoryAxis("Category");
+		xAxis.setUnit(null);
+		xAxis.setAutoRangePadding(0.2);
+		xAxis.setOverlapPolicy(AxisLabelOverlapPolicy.SHIFT_ALT);
 
-			yAxis = new MarsNumericAxis();
-			yAxis.setName("Frequency");
-			yAxis.setMinorTickCount(0);
-			yAxis.setForceZeroInRange(true);
-			yAxis.setAutoRanging(true);
-			yAxis.setAutoRangeRounding(false);
-			// yAxis.setTickLabelFormatter(new MarsIntegerFormatter());
+		yAxis = new MarsNumericAxis();
+		yAxis.setName("Frequency");
+		yAxis.setMinorTickCount(0);
+		yAxis.setForceZeroInRange(true);
+		yAxis.setAutoRanging(true);
+		yAxis.setAutoRangeRounding(false);
+		// yAxis.setTickLabelFormatter(new MarsIntegerFormatter());
 
-			barChart = new XYChart(xAxis, yAxis);
-			barChart.setAnimated(false);
-			barChart.getRenderers().clear();
+		barChart = new XYChart(xAxis, yAxis);
+		barChart.setAnimated(false);
+		barChart.getRenderers().clear();
 
-			final ErrorDataSetRenderer renderer = new ErrorDataSetRenderer();
-			renderer.setPolyLineStyle(LineStyle.NONE);
-			renderer.setDrawBars(true);
-			renderer.setBarWidthPercentage(70);
-			renderer.setDrawMarker(false);
+		final ErrorDataSetRenderer renderer = new ErrorDataSetRenderer();
+		renderer.setPolyLineStyle(LineStyle.NONE);
+		renderer.setDrawBars(true);
+		renderer.setBarWidthPercentage(70);
+		renderer.setDrawMarker(false);
 
-			// Make sure this is set to false. Otherwise second to last points seems
-			// to be
-			// lost :(...
-			renderer.pointReductionProperty().set(false);
-			barChart.getRenderers().add(renderer);
-			barChart.setLegendVisible(false);
-			barChart.getGridRenderer().getHorizontalMajorGrid().setVisible(false);
-			barChart.getGridRenderer().getVerticalMajorGrid().setVisible(false);
+		// Make sure this is set to false. Otherwise second to last points seems
+		// to be
+		// lost :(...
+		renderer.pointReductionProperty().set(false);
+		barChart.getRenderers().add(renderer);
+		barChart.setLegendVisible(false);
+		barChart.getGridRenderer().getHorizontalMajorGrid().setVisible(false);
+		barChart.getGridRenderer().getVerticalMajorGrid().setVisible(false);
 
-			// Prevent chartfx tools panel from opening by setting HiddenSidesPane to zero.
-			barChart.getPlotArea().setTriggerDistance(0);
+		// Prevent chartfx tools panel from opening by setting HiddenSidesPane to zero.
+		barChart.getPlotArea().setTriggerDistance(0);
 
-			barChart.setPrefSize(100, 100);
-			barChart.setPadding(new Insets(10, 20, 10, 10));
-			setContent(getIcon(), barChart);
-		}
+		barChart.setPrefSize(100, 100);
+		barChart.setPadding(new Insets(10, 20, 10, 10));
+		setChart(getIcon(), barChart);
 
 		rootPane.setMinSize(250, 250);
 		rootPane.setMaxSize(250, 250);
@@ -119,14 +113,8 @@ public abstract class AbstractCategoryChartWidget extends
 
 		if (outputs == null) return;
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			if (!outputs.containsKey("imgsrc")) {
-				writeToLog("required output imgsrc is missing.");
-				return;
-			}
-
-			imgsrc = (String) outputs.get("imgsrc");
-			loadImage();
+		if (language == WidgetLanguage.PYTHON) {
+			showImage(outputs);
 			return;
 		}
 

@@ -64,9 +64,12 @@ import org.scijava.script.ScriptModule;
 import org.scijava.script.ScriptService;
 
 import de.mpg.biochem.mars.fx.editor.MarsScriptEditor;
+import de.mpg.biochem.mars.fx.python.PythonException;
+import de.mpg.biochem.mars.fx.python.PythonService;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
+import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tab;
 import javafx.scene.control.ToggleGroup;
@@ -75,10 +78,14 @@ import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.StackPane;
 
 public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 	implements Initializable
 {
+
+	/** Height of the tabs and margins of a widget. */
+	private static final int HEADER_HEIGHT = 65;
 
 	@Parameter
 	protected ScriptService scriptService;
@@ -95,40 +102,40 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 	@Parameter
 	protected Context context;
 
-	protected ScriptLanguage lang;
+	@Parameter
+	protected PythonService pythonService;
+
+	protected WidgetLanguage language;
 	protected Label langLabel;
 	protected ToggleGroup languageGroup;
 	protected MarsScriptEditor codeArea;
 	protected InlineCssTextArea logArea;
 
-	// Used for Python (scyjava) widgets
+	// The figure of Python widgets as png data url.
 	protected String imgsrc;
+
+	// What Groovy and Jython widgets show.
+	private Node chart;
+
+	// What Python widgets show.
+	private final ImageView imageView = new ImageView();
+	private final Label messageLabel = new Label();
+	private final StackPane imagePane = new StackPane(imageView, messageLabel);
+
+	// The name of the language in the file a widget was loaded from.
+	private String savedLanguage;
 
 	@Override
 	public void initialize() {
 		super.initialize();
 
-		String languageName = marsDashboardWidgetService
-			.getDefaultScriptingLanguage();
-
-		if (languageName.equals("Groovy")) {
-			lang = scriptService.getLanguages().stream().filter(l -> l
-				.getLanguageName().equals("Groovy")).findFirst().get();
-		}
-		else if (languageName.equals("Python (Jython)")) {
-			if (scriptService.getLanguages().stream().filter(l -> l
-				.getLanguageName().equals("Python")).findFirst().isPresent())
-				lang = scriptService.getLanguages().stream().filter(l -> l
-					.getLanguageName().equals("Python")).findFirst().get();
-			else if (scriptService.getLanguages().stream().filter(l -> l
-				.getLanguageName().equals("Python (Jython)")).findFirst().isPresent())
-				lang = scriptService.getLanguages().stream().filter(l -> l
-					.getLanguageName().equals("Python (Jython)")).findFirst().get();
-		}
-		else if (languageName.equals("Python (scyjava)")) {
-			lang = scriptService.getLanguages().stream().filter(l -> l
-				.getLanguageName().equals("Python (scyjava)")).findFirst().get();
-		}
+		messageLabel.setWrapText(true);
+		messageLabel.setPadding(new Insets(10));
+		imageView.setPreserveRatio(true);
+		// The same area as the figure size in getFigureWidth and getFigureHeight.
+		imageView.fitWidthProperty().bind(rootPane.widthProperty().subtract(2));
+		imageView.fitHeightProperty().bind(rootPane.heightProperty().subtract(
+			HEADER_HEIGHT));
 
 		// Script Pane
 		Tab scriptTab = new Tab();
@@ -152,7 +159,7 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 		BorderPane scriptBorder = new BorderPane();
 		scriptBorder.setCenter(new VirtualizedScrollPane<>(codeArea));
 
-		langLabel = new Label(lang.getLanguageName());
+		langLabel = new Label();
 		langLabel.setPadding(new Insets(5, 5, 5, 5));
 		scriptBorder.setTop(langLabel);
 
@@ -175,24 +182,83 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 		logTab.setGraphic(ActionUtils.icon(BOOK, "1.0em"));
 		getTabPane().getTabs().add(logTab);
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) loadImage();
+		setLanguage(WidgetLanguage.fromPreference(marsDashboardWidgetService
+			.getDefaultScriptingLanguage()));
+	}
+
+	private void setLanguage(final WidgetLanguage language) {
+		this.language = language;
+		langLabel.setText(language.getLabel());
+		showContent();
+	}
+
+	/** Sets the chart that shows the outputs of Groovy and Jython scripts. */
+	protected void setChart(final Node icon, final Node chart) {
+		this.chart = chart;
+		getContentTab().setGraphic(icon);
+		showContent();
+	}
+
+	private void showContent() {
+		setContent(language == WidgetLanguage.PYTHON ? imagePane : chart);
+	}
+
+	/** Width of the figures of Python scripts in inches. */
+	private float getFigureWidth() {
+		return (float) rootPane.getWidth() / 72;
+	}
+
+	/** Height of the figures of Python scripts in inches. */
+	private float getFigureHeight() {
+		return (float) (rootPane.getHeight() - HEADER_HEIGHT) / 72;
+	}
+
+	private Map<String, Object> runPython() {
+		Platform.runLater(() -> messageLabel.setText(""));
+		try {
+			return pythonService.run(codeArea.getText(), module -> {
+				setScriptInputs(module);
+				module.setInput("width", getFigureWidth());
+				module.setInput("height", getFigureHeight());
+			}, message -> {
+				writeToLog(message);
+				// Shows the progress of the setup before the first image.
+				Platform.runLater(() -> {
+					if (imgsrc == null) messageLabel.setText(message);
+				});
+			});
+		}
+		catch (PythonException e) {
+			writeToLog(e.getMessage());
+			Platform.runLater(() -> {
+				if (imgsrc == null) messageLabel.setText(e.getSummary() +
+					" The log shows the details.");
+			});
+			return null;
+		}
+		catch (InterruptedException e) {
+			writeToLog("Stopped.");
+			Platform.runLater(() -> messageLabel.setText(""));
+			return null;
+		}
 	}
 
 	protected Map<String, Object> runScript() {
 		writeToLog(new java.util.Date() + " - Running script... ");
 
+		if (language == WidgetLanguage.PYTHON) return runPython();
+
+		ScriptLanguage lang = scriptService.getLanguageByName(language.getLabel());
+		if (lang == null) {
+			writeToLog("This version of Fiji can't run " + language.getLabel() +
+				" scripts.");
+			return null;
+		}
+
 		Reader reader = new StringReader(codeArea.getText());
 
-		String scriptName = "script";
-		if (lang.getLanguageName().equals("Groovy")) {
-			scriptName += ".groovy";
-		}
-		else if (lang.getLanguageName().equals("Python") || 
-				     lang.getLanguageName().equals("Python (Jython)") ||
-				     lang.getLanguageName().equals("Python (scyjava)"))
-		{
-			scriptName += ".py";
-		}
+		String scriptName = (language == WidgetLanguage.GROOVY) ? "script.groovy"
+			: "script.py";
 
 		ScriptInfo scriptInfo = new ScriptInfo(context, scriptName, reader);
 		scriptInfo.setLanguage(lang);
@@ -257,14 +323,13 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 	protected void loadScript(String name, String inputParameters)
 		throws IOException
 	{
-		if (lang.getLanguageName().equals("Groovy")) {
+		if (language == WidgetLanguage.GROOVY) {
 			name += ".groovy";
 		}
-		else if (lang.getLanguageName().equals("Python") || lang.getLanguageName().equals("Python (Jython)")) {
+		else {
 			name += ".py";
-		}
-		else if (lang.getLanguageName().equals("Python (scyjava)")) {
-			name += "_scyjava.py";
+			if (inputParameters != null) inputParameters = getPythonInputs(
+				inputParameters);
 		}
 		InputStream is = de.mpg.biochem.mars.fx.dashboard.MarsDashboardWidget.class
 			.getResourceAsStream(name);
@@ -274,56 +339,43 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 		codeArea.replaceText(scriptTemplate);
 	}
 
-	private void updateImageViewSize(ImageView imageView, double HtoWratio) {
-		double rootWidth = rootPane.getWidth();
-		double rootHeight = rootPane.getHeight();
-
-		if (rootWidth * HtoWratio < rootHeight) {
-			imageView.setFitWidth(rootWidth);
-		}
-		else {
-			imageView.setFitHeight(rootHeight);
-		}
+	/** Explains the inputs, because the objects differ from those in Groovy. */
+	private static String getPythonInputs(final String inputParameters) {
+		String inputs = inputParameters.replace("#@ Context scijavaContext\n", "");
+		if (inputs.contains("#@ Molecule molecule")) inputs +=
+			"# molecule.table is a pandas DataFrame, molecule.parameters a dictionary\n" +
+				"# and molecule.tags a list. Changes are not saved in Mars.\n";
+		else if (inputs.contains("#@ MarsMetadata marsMetadata")) inputs +=
+			"# marsMetadata.parameters is a dictionary and marsMetadata.tags a list.\n" +
+				"# Changes are not saved in Mars.\n";
+		else if (inputs.contains("#@ MoleculeArchive archive")) inputs +=
+			"# for molecule in archive:\n" +
+				"#     molecule.table is a pandas DataFrame, molecule.parameters a\n" +
+				"#     dictionary and molecule.tags a list. Changes are not saved in Mars.\n";
+		else if (inputs.contains("#@ MarsTable table")) inputs +=
+			"# table is a pandas DataFrame. Changes are not saved in Mars.\n";
+		return inputs;
 	}
 
-	protected void loadImage() {
-		Platform.runLater(new Runnable() {
+	/** Shows the image a Python script made. */
+	protected void showImage(final Map<String, Object> outputs) {
+		if (!(outputs.get("imgsrc") instanceof String)) {
+			writeToLog("required output imgsrc is missing.");
+			Platform.runLater(() -> {
+				if (imgsrc == null) messageLabel.setText(
+					"The output imgsrc of the script is missing.");
+			});
+			return;
+		}
+		imgsrc = (String) outputs.get("imgsrc");
+		Platform.runLater(this::loadImage);
+	}
 
-			@Override
-			public void run() {
-				try {
-					if (imgsrc == null) return;
-					String base64string = imgsrc.substring(22);
-
-					byte[] imageByte = Base64.decodeBase64(base64string);
-					ByteArrayInputStream bis = new ByteArrayInputStream(imageByte);
-					Image image = new Image(bis);
-					bis.close();
-					ImageView imageView = new ImageView();
-					imageView.setImage(image);
-
-					rootPane.widthProperty().addListener((obs, oldVal, newVal) -> {
-						updateImageViewSize(imageView, image.getHeight() / image
-							.getWidth());
-					});
-					rootPane.heightProperty().addListener((obs, oldVal, newVal) -> {
-						updateImageViewSize(imageView, image.getHeight() / image
-							.getWidth());
-					});
-
-					imageView.setPreserveRatio(true);
-
-					BorderPane borderPane = new BorderPane();
-					setContent(borderPane);
-					borderPane.setCenter(imageView);
-
-					updateImageViewSize(imageView, image.getHeight() / image.getWidth());
-				}
-				catch (IOException e) {
-					e.printStackTrace();
-				}
-			}
-		});
+	private void loadImage() {
+		final byte[] bytes = Base64.decodeBase64(imgsrc.substring(imgsrc.indexOf(
+			',') + 1));
+		imageView.setImage(new Image(new ByteArrayInputStream(bytes)));
+		messageLabel.setText("");
 	}
 
 	@Override
@@ -331,22 +383,27 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 		super.createIOMaps();
 
 		setJsonField("Language", jGenerator -> {
-			jGenerator.writeStringField("Language", lang.getLanguageName());
+			jGenerator.writeStringField("Language", language.getSavedName());
 		}, jParser -> {
-			String language = jParser.getText();
-			langLabel.setText(language);
-			lang = scriptService.getLanguageByName(language);
+			savedLanguage = jParser.getText();
+			setLanguage(WidgetLanguage.fromSaved(savedLanguage, ""));
 		});
 
 		setJsonField("Script", jGenerator -> {
 			jGenerator.writeStringField("Script", codeArea.getText());
 		}, jParser -> {
 			codeArea.replaceText(jParser.getText());
+			// The script comes after the language.
+			if (savedLanguage != null) setLanguage(WidgetLanguage.fromSaved(
+				savedLanguage, codeArea.getText()));
 		});
 
 		setJsonField("imgsrc", jGenerator -> {
 			if (imgsrc != null) jGenerator.writeStringField("imgsrc", imgsrc);
-		}, jParser -> imgsrc = jParser.getText());
+		}, jParser -> {
+			imgsrc = jParser.getText();
+			loadImage();
+		});
 	}
 
 	@Override

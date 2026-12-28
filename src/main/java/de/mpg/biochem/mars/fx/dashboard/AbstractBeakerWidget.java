@@ -54,7 +54,7 @@ public abstract class AbstractBeakerWidget extends AbstractScriptableWidget
 
 		node = new BorderPane();
 
-		setContent(getIcon(), node);
+		setChart(getIcon(), node);
 
 		rootPane.setMinSize(250, 250);
 		rootPane.setMaxSize(250, 250);
@@ -71,14 +71,8 @@ public abstract class AbstractBeakerWidget extends AbstractScriptableWidget
 
 		if (outputs == null) return;
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			if (!outputs.containsKey("imgsrc")) {
-				writeToLog("required output imgsrc is missing.");
-				return;
-			}
-
-			imgsrc = (String) outputs.get("imgsrc");
-			loadImage();
+		if (language == WidgetLanguage.PYTHON) {
+			showImage(outputs);
 			return;
 		}
 

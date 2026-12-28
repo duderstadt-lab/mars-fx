@@ -71,12 +71,6 @@ public class MoleculeBubbleChartWidget extends AbstractBubbleChartWidget
 		module.setInput("scijavaContext", context);
 		module.setInput("archive", archive);
 		module.setInput("molecule", molecule);
-
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			module.setInput("width", Float.valueOf((float) rootPane.getWidth() / 72));
-			module.setInput("height", Float.valueOf((float) (rootPane.getHeight() -
-				65) / 72));
-		}
 	}
 
 	public void setArchive(

@@ -150,11 +150,8 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 		// preview renderer type choice box
 		widgetScriptLanguage = new ComboBox<>();
 		widgetScriptLanguage.setFocusTraversable(false);
-		ArrayList<String> languages = new ArrayList<>();
-		languages.add("Groovy");
-		languages.add("Python (Jython)");
-		languages.add("Python (scyjava)");
-		widgetScriptLanguage.getItems().addAll(languages);
+		for (WidgetLanguage language : WidgetLanguage.getChoices())
+			widgetScriptLanguage.getItems().add(language.getLabel());
 		widgetScriptLanguage.getSelectionModel().selectedItemProperty().addListener(
 			(ob, o, n) -> {
 				if (marsDashboardWidgetService != null) marsDashboardWidgetService
@@ -299,8 +296,9 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 	protected void discoverWidgets() {
 		if (marsDashboardWidgetService == null) return;
 
-		widgetScriptLanguage.getSelectionModel().select(marsDashboardWidgetService
-			.getDefaultScriptingLanguage());
+		widgetScriptLanguage.getSelectionModel().select(WidgetLanguage
+			.fromPreference(marsDashboardWidgetService.getDefaultScriptingLanguage())
+			.getLabel());
 
 		Set<String> discoveredWidgets = getWidgetNames();
 

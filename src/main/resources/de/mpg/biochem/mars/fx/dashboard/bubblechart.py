@@ -1,46 +1,26 @@
-#@OUTPUT String xlabel
-#@OUTPUT String ylabel
-#@OUTPUT String title
-#@OUTPUT Double xmin
-#@OUTPUT Double xmax
-#@OUTPUT Double ymin
-#@OUTPUT Double ymax
+#@ Float width
+#@ Float height
+#@OUTPUT String imgsrc
 
-# Set global outputs
-xlabel = "X"
-ylabel = "Y"
-title = "Bubble chart"
+import marspylib as mars
+import seaborn as sns
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
 
-xmin = -2.0
-xmax = 2.0
-ymin = -2.0
-ymax = 2.0
+df = pd.DataFrame()
+df['X'] = np.random.normal(0, 1, 30)
+df['Y'] = np.random.normal(0, 1, 30)
+df['size'] = np.random.randint(2, 6, 30)
 
-import math
-from java.util import Random
-from java.lang import Double
+ax = sns.scatterplot(
+    data=df, x="X", y="Y", hue="size", size="size",
+    sizes=(20, 200), hue_norm=(0, 13), legend="full")
+    
+ax.set(title="Bubble chart")
 
-r = Random()
+fig = plt.gcf()
+fig.set_size_inches(width, height)
+fig.tight_layout()
 
-# Series 1 Outputs
-#@OUTPUT Double[] series1_xvalues
-#@OUTPUT Double[] series1_yvalues
-#@OUTPUT Double[] series1_size
-#@OUTPUT String[] series1_label
-#@OUTPUT String[] series1_color
-#@OUTPUT String series1_markerColor
-
-series1_markerColor = "lightgreen"
-
-series1_xvalues = []
-series1_yvalues = []
-series1_size = []
-series1_color = []
-series1_label = []
-
-for i in range(99):
-	series1_xvalues.append(Double.valueOf(r.nextGaussian()))
-	series1_yvalues.append(Double.valueOf(r.nextGaussian()))
-	series1_size.append(Double.valueOf(4/math.sqrt(series1_xvalues[i]*series1_xvalues[i] + series1_yvalues[i]*series1_yvalues[i])))
-	series1_color.append("rgb(" + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + ")")
-	series1_label.append("point " + str(i))  
+imgsrc = mars.figure_to_imgsrc(fig) 

@@ -1,58 +1,23 @@
-#@OUTPUT String xlabel
-#@OUTPUT String ylabel
-#@OUTPUT String title
-#@OUTPUT Integer bins
-#@OUTPUT Double xmin
-#@OUTPUT Double xmax
+#@ Float width
+#@ Float height
+#@OUTPUT String imgsrc
 
-# Set global outputs
-xlabel = "Position"
-ylabel = "Frequency"
-title = "Histogram"
-bins = 100
-xmin = -10.0
-xmax = 10.0
+import marspylib as mars
+import seaborn as sns
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
 
-from java.util import Random
-from java.lang import Double
+df = pd.DataFrame()
+df['Position'] = np.concatenate((np.random.normal(0, 1, 1000), np.random.normal(5, 1, 1000), np.random.normal(-5, 1, 1000)))
+df['group'] = np.concatenate((np.repeat(0, 1000), np.repeat(1, 1000), np.repeat(2, 1000)))
 
-r = Random()
+sns.set_theme(style="white")
+ax = sns.histplot(data=df, x="Position", bins=100, hue="group", element="step", 
+		  fill=False, palette=sns.color_palette("husl", 3)).set(title="Histogram")
 
-# Series 1 Outputs
-#@OUTPUT Double[] series1_values
-#@OUTPUT String series1_strokeColor
-#@OUTPUT Integer series1_strokeWidth
+fig = plt.gcf()
+fig.set_size_inches(width, height)
+fig.tight_layout()
 
-series1_strokeColor = "rgb(" + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + ")"
-series1_strokeWidth = 2
-
-series1_values = []
-
-for i in range(999):
-	series1_values.append(Double.valueOf(r.nextGaussian()))
-	
-# Series 2 Outputs
-#@OUTPUT Double[] series2_values
-#@OUTPUT String series2_strokeColor
-#@OUTPUT Integer series2_strokeWidth
-
-series2_strokeColor = "rgb(" + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + ")"
-series2_strokeWidth = 2
-
-series2_values = []
-
-for i in range(999):
-	series2_values.append(Double.valueOf(r.nextGaussian() - 5))
-	
-# Series 3 Outputs
-#@OUTPUT Double[] series3_values
-#@OUTPUT String series3_strokeColor
-#@OUTPUT Integer series3_strokeWidth
-
-series3_strokeColor = "rgb(" + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + ")"
-series3_strokeWidth = 2
-
-series3_values = []
-
-for i in range(999):
-	series3_values.append(Double.valueOf(r.nextGaussian() + 5))
+imgsrc = mars.figure_to_imgsrc(fig)

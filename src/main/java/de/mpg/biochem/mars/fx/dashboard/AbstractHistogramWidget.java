@@ -47,7 +47,6 @@ import de.mpg.biochem.mars.fx.plot.tools.MarsNumericAxis;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
-import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Region;
 
 public abstract class AbstractHistogramWidget extends AbstractScriptableWidget
@@ -68,45 +67,40 @@ public abstract class AbstractHistogramWidget extends AbstractScriptableWidget
 	public void initialize() {
 		super.initialize();
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			setContent(getIcon(), new BorderPane());
-		}
-		else {
-			xAxis = new MarsNumericAxis("");
-			// xAxis.setOverlapPolicy(AxisLabelOverlapPolicy.SHIFT_ALT);
-			xAxis.setMinorTickCount(0);
-			xAxis.setAutoRangeRounding(false);
-			// xAxis.setAutoRanging(true);
-			yAxis = new MarsNumericAxis("");
-			yAxis.setMinorTickCount(0);
-			yAxis.setForceZeroInRange(true);
-			yAxis.setAutoRanging(true);
-			yAxis.setAutoRangeRounding(false);
+		xAxis = new MarsNumericAxis("");
+		// xAxis.setOverlapPolicy(AxisLabelOverlapPolicy.SHIFT_ALT);
+		xAxis.setMinorTickCount(0);
+		xAxis.setAutoRangeRounding(false);
+		// xAxis.setAutoRanging(true);
+		yAxis = new MarsNumericAxis("");
+		yAxis.setMinorTickCount(0);
+		yAxis.setForceZeroInRange(true);
+		yAxis.setAutoRanging(true);
+		yAxis.setAutoRangeRounding(false);
 
-			histChart = new XYChart(xAxis, yAxis);
-			histChart.setAnimated(false);
-			histChart.getRenderers().clear();
+		histChart = new XYChart(xAxis, yAxis);
+		histChart.setAnimated(false);
+		histChart.getRenderers().clear();
 
-			outlineHistogramRenderer = new ErrorDataSetRenderer();
-			outlineHistogramRenderer.setPolyLineStyle(LineStyle.HISTOGRAM);
-			outlineHistogramRenderer.setErrorStyle(ErrorStyle.NONE);
-			outlineHistogramRenderer.setDrawMarker(false);
-			outlineHistogramRenderer.pointReductionProperty().set(false);
+		outlineHistogramRenderer = new ErrorDataSetRenderer();
+		outlineHistogramRenderer.setPolyLineStyle(LineStyle.HISTOGRAM);
+		outlineHistogramRenderer.setErrorStyle(ErrorStyle.NONE);
+		outlineHistogramRenderer.setDrawMarker(false);
+		outlineHistogramRenderer.pointReductionProperty().set(false);
 
-			datasets = new ArrayList<DefaultErrorDataSet>();
+		datasets = new ArrayList<DefaultErrorDataSet>();
 
-			histChart.getRenderers().add(outlineHistogramRenderer);
-			histChart.setLegendVisible(false);
-			histChart.getGridRenderer().getHorizontalMajorGrid().setVisible(false);
-			histChart.getGridRenderer().getVerticalMajorGrid().setVisible(false);
+		histChart.getRenderers().add(outlineHistogramRenderer);
+		histChart.setLegendVisible(false);
+		histChart.getGridRenderer().getHorizontalMajorGrid().setVisible(false);
+		histChart.getGridRenderer().getVerticalMajorGrid().setVisible(false);
 
-			// Prevent chartfx tools panel from opening by setting HiddenSidesPane to zero.
-			histChart.getPlotArea().setTriggerDistance(0);
+		// Prevent chartfx tools panel from opening by setting HiddenSidesPane to zero.
+		histChart.getPlotArea().setTriggerDistance(0);
 
-			histChart.setPrefSize(100, 100);
-			histChart.setPadding(new Insets(10, 20, 10, 10));
-			setContent(getIcon(), histChart);
-		}
+		histChart.setPrefSize(100, 100);
+		histChart.setPadding(new Insets(10, 20, 10, 10));
+		setChart(getIcon(), histChart);
 
 		rootPane.setMinSize(250, 250);
 		rootPane.setMaxSize(250, 250);
@@ -118,14 +112,8 @@ public abstract class AbstractHistogramWidget extends AbstractScriptableWidget
 
 		if (outputs == null) return;
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			if (!outputs.containsKey("imgsrc")) {
-				writeToLog("required output imgsrc is missing.");
-				return;
-			}
-
-			imgsrc = (String) outputs.get("imgsrc");
-			loadImage();
+		if (language == WidgetLanguage.PYTHON) {
+			showImage(outputs);
 			return;
 		}
 

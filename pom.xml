@@ -135,6 +135,7 @@
 		<ikonli.version>12.4.0</ikonli.version>
 
 		<annotations.version>26.0.2</annotations.version>
+		<appose.version>0.12.0</appose.version>
 		<controlsfx.version>11.2.2</controlsfx.version>
 		<flowless.version>0.7.4</flowless.version>
 		<jfoenix.version>21.0.0</jfoenix.version>
@@ -155,6 +156,13 @@
 			<groupId>de.mpg.biochem</groupId>
 			<artifactId>mars-minio</artifactId>
 			<version>${mars-minio.version}</version>
+		</dependency>
+
+		<!-- Python dependencies -->
+		<dependency>
+			<groupId>org.apposed</groupId>
+			<artifactId>appose</artifactId>
+			<version>${appose.version}</version>
 		</dependency>
 
 		<!-- JavaFX dependencies -->

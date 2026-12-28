@@ -304,6 +304,9 @@ public class CommentsTab extends AbstractMoleculeArchiveTab {
 		Action insertImagesWidgetCodeBlockAction = new Action("Images Widget Code Block", null,
 				FILE_CODE_O, e -> getActiveSmartEdit().surroundSelection("\n\n```groovy-images-widget\n",
 				"\n```\n\n", loadCommentTemplate("ImagesWidgetTemplate.groovy")));
+		Action insertPythonImageWidgetCodeBlockAction = new Action("Python Image Widget Code Block", null,
+				FILE_CODE_O, e -> getActiveSmartEdit().surroundSelection("\n\n```python-image-widget\n",
+				"\n```\n\n", loadCommentTemplate("ImageWidgetTemplate.py")));
 		Action insertHeader1Action = new Action(Messages.get(
 			"MainWindow.insertHeader1Action"), "Shortcut+1", HEADER,
 			e -> getActiveSmartEdit().insertHeading(1, Messages.get(
@@ -349,7 +352,8 @@ public class CommentsTab extends AbstractMoleculeArchiveTab {
 			// null,
 			insertUnorderedListAction, insertOrderedListAction,
 			insertBlockquoteAction, insertFencedCodeBlockAction, null,
-				insertHtmlWidgetCodeBlockAction, insertImageWidgetCodeBlockAction, insertImagesWidgetCodeBlockAction, null,
+				insertHtmlWidgetCodeBlockAction, insertImageWidgetCodeBlockAction, insertImagesWidgetCodeBlockAction,
+				insertPythonImageWidgetCodeBlockAction, null,
 			insertHeader1Action, insertHeader2Action, insertHeader3Action,
 			insertHeader4Action, insertHeader5Action, insertHeader6Action, null,
 			insertHorizontalRuleAction);

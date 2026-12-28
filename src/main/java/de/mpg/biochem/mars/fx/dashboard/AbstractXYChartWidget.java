@@ -49,7 +49,6 @@ import de.mpg.biochem.mars.fx.plot.tools.MarsNumericAxis;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
-import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Region;
 
 public abstract class AbstractXYChartWidget extends AbstractScriptableWidget
@@ -72,47 +71,42 @@ public abstract class AbstractXYChartWidget extends AbstractScriptableWidget
 	public void initialize() {
 		super.initialize();
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			setContent(getIcon(), new BorderPane());
-		}
-		else {
-			xAxis = new MarsNumericAxis("");
-			xAxis.setMinorTickCount(0);
-			xAxis.setAutoRanging(true);
-			xAxis.setAutoRangeRounding(false);
+		xAxis = new MarsNumericAxis("");
+		xAxis.setMinorTickCount(0);
+		xAxis.setAutoRanging(true);
+		xAxis.setAutoRangeRounding(false);
 
-			yAxis = new MarsNumericAxis("");
-			yAxis.setMinorTickCount(0);
-			yAxis.setAutoRanging(true);
-			yAxis.setAutoRangeRounding(false);
+		yAxis = new MarsNumericAxis("");
+		yAxis.setMinorTickCount(0);
+		yAxis.setAutoRanging(true);
+		yAxis.setAutoRangeRounding(false);
 
-			xyChart = new XYChart(xAxis, yAxis);
-			xyChart.setAnimated(false);
-			xyChart.getRenderers().clear();
+		xyChart = new XYChart(xAxis, yAxis);
+		xyChart.setAnimated(false);
+		xyChart.getRenderers().clear();
 
-			xyChart.getPlugins().add(new MarsDataPointTracker());
-			// Zoomer zoom = new Zoomer();
-			// xyChart.getPlugins().add(zoom);
+		xyChart.getPlugins().add(new MarsDataPointTracker());
+		// Zoomer zoom = new Zoomer();
+		// xyChart.getPlugins().add(zoom);
 
-			datasets = new ArrayList<DefaultErrorDataSet>();
+		datasets = new ArrayList<DefaultErrorDataSet>();
 
-			renderer = new ErrorDataSetRenderer();
-			renderer.setDrawMarker(false);
-			renderer.setAssumeSortedData(false);
-			renderer.pointReductionProperty().set(false);
+		renderer = new ErrorDataSetRenderer();
+		renderer.setDrawMarker(false);
+		renderer.setAssumeSortedData(false);
+		renderer.pointReductionProperty().set(false);
 
-			xyChart.getRenderers().add(renderer);
-			xyChart.setLegendVisible(false);
-			xyChart.getGridRenderer().getHorizontalMajorGrid().setVisible(false);
-			xyChart.getGridRenderer().getVerticalMajorGrid().setVisible(false);
+		xyChart.getRenderers().add(renderer);
+		xyChart.setLegendVisible(false);
+		xyChart.getGridRenderer().getHorizontalMajorGrid().setVisible(false);
+		xyChart.getGridRenderer().getVerticalMajorGrid().setVisible(false);
 
-			// Prevent chartfx tools panel from opening by setting HiddenSidesPane to zero.
-			xyChart.getPlotArea().setTriggerDistance(0);
+		// Prevent chartfx tools panel from opening by setting HiddenSidesPane to zero.
+		xyChart.getPlotArea().setTriggerDistance(0);
 
-			xyChart.setPrefSize(100, 100);
-			xyChart.setPadding(new Insets(10, 20, 10, 10));
-			setContent(getIcon(), xyChart);
-		}
+		xyChart.setPrefSize(100, 100);
+		xyChart.setPadding(new Insets(10, 20, 10, 10));
+		setChart(getIcon(), xyChart);
 
 		rootPane.setMinSize(250, 250);
 		rootPane.setMaxSize(250, 250);
@@ -127,14 +121,8 @@ public abstract class AbstractXYChartWidget extends AbstractScriptableWidget
 			return;
 		}
 
-		if (lang.getLanguageName().equals("Python (scyjava)")) {
-			if (!outputs.containsKey("imgsrc")) {
-				writeToLog("required output imgsrc is missing.");
-				return;
-			}
-
-			imgsrc = (String) outputs.get("imgsrc");
-			loadImage();
+		if (language == WidgetLanguage.PYTHON) {
+			showImage(outputs);
 			return;
 		}
 

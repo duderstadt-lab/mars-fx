@@ -37,6 +37,7 @@ import java.io.StringReader;
 import java.io.UnsupportedEncodingException;
 import java.io.Writer;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
@@ -45,10 +46,11 @@ import org.scijava.module.ModuleException;
 import org.scijava.module.ModuleService;
 import org.scijava.plugin.Parameter;
 import org.scijava.script.ScriptInfo;
-import org.scijava.script.ScriptLanguage;
 import org.scijava.script.ScriptModule;
 import org.scijava.script.ScriptService;
 
+import de.mpg.biochem.mars.fx.python.PythonException;
+import de.mpg.biochem.mars.fx.python.PythonService;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.molecule.MoleculeArchive;
@@ -73,7 +75,10 @@ public class FencedCodeBlockMarkdownWidget {
 
 	protected MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive;
 
-	protected ScriptLanguage lang;
+	@Parameter
+	protected PythonService pythonService;
+
+	protected String language;
 
 	public FencedCodeBlockMarkdownWidget(final Context context,
 		MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive,
@@ -81,7 +86,7 @@ public class FencedCodeBlockMarkdownWidget {
 	{
 		this.archive = archive;
 		context.inject(this);
-		lang = scriptService.getLanguageByName(language);
+		this.language = language;
 	}
 
 	protected Map<String, Object> runScript(Map<String, Object> inputs,
@@ -89,17 +94,11 @@ public class FencedCodeBlockMarkdownWidget {
 	{
 		archive.getWindow().logln("Running fenced code block markdown widget...");
 
-		String scriptName = "script";
-		if (lang.getLanguageName().equals("Groovy")) {
-			scriptName += ".groovy";
-		}
-		else if (lang.getLanguageName().equals("Python")) {
-			scriptName += ".py";
-		}
+		if (language.equals("Python")) return runPython(inputs, script);
 
-		ScriptInfo scriptInfo = new ScriptInfo(context, scriptName,
+		ScriptInfo scriptInfo = new ScriptInfo(context, "script.groovy",
 			new StringReader(script));
-		scriptInfo.setLanguage(lang);
+		scriptInfo.setLanguage(scriptService.getLanguageByName(language));
 
 		ScriptModule module = null;
 		try {
@@ -147,17 +146,46 @@ public class FencedCodeBlockMarkdownWidget {
 		}
 
 		if (errorConsole.errorsFound()) {
-			Map<String, Object> errorOutput = new HashMap<String, Object>();
-			errorOutput.put(MARKDOWN_WIDGET_ERROR_KEY_PREFIX,
-				MARKDOWN_WIDGET_ERROR_KEY_PREFIX + std_sb.toString() + error_sb
-					.toString());
-			return errorOutput;
+			return createError(std_sb.toString() + error_sb.toString());
 		}
 
 		outputPS.close();
 		errorPS.close();
 
 		return module.getOutputs();
+	}
+
+	private Map<String, Object> runPython(Map<String, Object> inputs,
+		String script)
+	{
+		StringBuffer log = new StringBuffer();
+		try {
+			Map<String, Object> outputs = pythonService.run(script, module -> module
+				.setInputs(inputs), message -> {
+					log.append(message).append("\n");
+					archive.getWindow().logln(message);
+				});
+			// The same type as in Groovy.
+			outputs.replaceAll((name, value) -> value instanceof List
+				? ((List<?>) value).stream().map(String::valueOf).toArray(String[]::new)
+				: String.valueOf(value));
+			return outputs;
+		}
+		catch (PythonException e) {
+			archive.getWindow().logln(e.getMessage());
+			return createError(log + e.getMessage());
+		}
+		catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return createError("The script was stopped.");
+		}
+	}
+
+	private static Map<String, Object> createError(String message) {
+		Map<String, Object> outputs = new HashMap<String, Object>();
+		outputs.put(MARKDOWN_WIDGET_ERROR_KEY_PREFIX,
+			MARKDOWN_WIDGET_ERROR_KEY_PREFIX + message);
+		return outputs;
 	}
 
 	class OutputConsole extends OutputStream {

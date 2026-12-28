@@ -1,94 +1,32 @@
-#@OUTPUT String xlabel
-#@OUTPUT String ylabel
-#@OUTPUT String title
+#@ Float width
+#@ Float height
+#@OUTPUT String imgsrc
 
-# OUTPUT Double xmin
-# OUTPUT Double xmax
-# OUTPUT Double ymin
-# OUTPUT Double ymax
-# xmin = -2.0
-# xmax = 2.0
-# ymin = -2.0
-# ymax = 2.0
+import marspylib as mars
+import seaborn as sns
+import pandas as pd
+import numpy as np
+import matplotlib.ticker as ticker
+import matplotlib.pyplot as plt
 
-# Set global outputs
-xlabel = "X"
-ylabel = "Y"
-title = "XY Chart"
+d = []
+for i in range(3):
+   currentY = 0
+   for row in range(30):
+      d.append({'X': row, 'Y': currentY, 'group': i})
+      currentY += np.random.normal(0, 1)
 
-import math
-from java.util import Random
-from java.lang import Double
+df = pd.DataFrame(d)
 
-r = Random()
+sns.set_theme(style="white")
+ax = sns.pointplot(data=df, x="X", y="Y", hue="group", 
+	palette=sns.color_palette("husl", 3))
+ax.xaxis.set_major_locator(ticker.MultipleLocator(5))
+ax.xaxis.set_major_formatter(ticker.ScalarFormatter())
+ax.set(title="XY Chart")
 
-# Series 1 Outputs
-#@OUTPUT Double[] series1_xvalues
-#@OUTPUT Double[] series1_yvalues
-#@OUTPUT Double[] series1_error
-#@OUTPUT String series1_fillColor
-#@OUTPUT String series1_strokeColor
-#@OUTPUT Integer series1_strokeWidth
+fig = plt.gcf()
+fig.set_size_inches(width, height)
+fig.tight_layout()
 
-series1_strokeColor = "rgb(" + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + ")"
-series1_fillColor = series1_strokeColor
-series1_strokeWidth = 1
-
-series1_xvalues = []
-series1_yvalues = []
-series1_error = []
-
-currentY = 0
-for i in range(29):
-	series1_xvalues.append(i)
-	series1_yvalues.append(currentY)
-	currentY += r.nextGaussian()
-	series1_error.append(abs(r.nextGaussian()))
-	
-	r = Random()
-
-# Series 2 Outputs
-#@OUTPUT Double[] series2_xvalues
-#@OUTPUT Double[] series2_yvalues
-#@OUTPUT Double[] series2_error
-#@OUTPUT String series2_fillColor
-#@OUTPUT String series2_strokeColor
-#@OUTPUT Integer series2_strokeWidth
-
-series2_strokeColor = "rgb(" + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + ")"
-series2_fillColor = series1_strokeColor
-series2_strokeWidth = 1
-
-series2_xvalues = []
-series2_yvalues = []
-series2_error = []
-
-currentY = 0
-for i in range(29):
-	series2_xvalues.append(i)
-	series2_yvalues.append(currentY)
-	currentY += r.nextGaussian()
-	series2_error.append(abs(r.nextGaussian()))
-	
-# Series 3 Outputs
-#@OUTPUT Double[] series3_xvalues
-#@OUTPUT Double[] series3_yvalues
-#@OUTPUT Double[] series3_error
-#@OUTPUT String series3_fillColor
-#@OUTPUT String series3_strokeColor
-#@OUTPUT Integer series3_strokeWidth
-
-series3_strokeColor = "rgb(" + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + "," + str(r.nextInt(255)) + ")"
-series3_fillColor = series1_strokeColor
-series3_strokeWidth = 1
-
-series3_xvalues = []
-series3_yvalues = []
-series3_error = []
-
-currentY = 0
-for i in range(29):
-	series3_xvalues.append(i)
-	series3_yvalues.append(currentY)
-	currentY += r.nextGaussian()
-	series3_error.append(abs(r.nextGaussian()))
+imgsrc = mars.figure_to_imgsrc(fig)	
