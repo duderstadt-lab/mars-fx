@@ -137,6 +137,16 @@ public class ArchivePropertiesWidget extends AbstractDashboardWidget implements
 	}
 
 	@Override
+	public String getLabel() {
+		return "Archive properties";
+	}
+
+	@Override
+	public boolean isRunWhenAdded() {
+		return true;
+	}
+
+	@Override
 	public String getName() {
 		return "ArchivePropertiesWidget";
 	}

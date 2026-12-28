@@ -43,6 +43,16 @@ public interface MarsDashboardWidget extends Command, JsonConvertibleRecord,
 
 	public String getName();
 
+	/** The name shown to the user. */
+	default String getLabel() {
+		return getName();
+	}
+
+	/** Whether the widget runs when the user adds it. */
+	default boolean isRunWhenAdded() {
+		return false;
+	}
+
 	public void setContent(Node node);
 
 	public void setContent(Node icon, Node node);

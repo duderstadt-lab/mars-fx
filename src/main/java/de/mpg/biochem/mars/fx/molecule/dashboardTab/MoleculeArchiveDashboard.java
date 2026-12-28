@@ -98,8 +98,14 @@ public class MoleculeArchiveDashboard extends
 	@Override
 	public ArrayList<String> getWidgetToolbarOrder() {
 		return new ArrayList<String>(Arrays.asList("ArchivePropertiesWidget",
-			"TagFrequencyWidget", "CategoryChartWidget", "HistogramWidget",
-			"XYChartWidget", "BubbleChartWidget"));
+			"TagFrequencyWidget", "TracksWidget", "DistributionWidget",
+			"ParameterByGroupWidget", "FractionsWidget", "CompareWidget",
+			"SurvivalWidget", "BeakerWidget"));
+	}
+
+	@Override
+	protected String getScriptWidgetName() {
+		return "BeakerWidget";
 	}
 
 	public Set<String> getWidgetNames() {

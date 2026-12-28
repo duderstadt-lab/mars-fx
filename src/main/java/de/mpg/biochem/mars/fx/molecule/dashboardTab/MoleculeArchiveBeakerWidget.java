@@ -29,7 +29,8 @@
 
 package de.mpg.biochem.mars.fx.molecule.dashboardTab;
 
-import java.io.IOException;
+import java.util.Collection;
+import java.util.Map;
 
 import net.imagej.ops.Initializable;
 
@@ -38,7 +39,8 @@ import org.scijava.plugin.Plugin;
 import org.scijava.plugin.SciJavaPlugin;
 import org.scijava.script.ScriptModule;
 
-import de.mpg.biochem.mars.fx.dashboard.AbstractBeakerWidget;
+import de.mpg.biochem.mars.fx.dashboard.AbstractScriptableWidget;
+import de.mpg.biochem.mars.fx.dashboard.ScriptTemplates;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.molecule.MoleculeArchive;
@@ -46,7 +48,7 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveIndex;
 import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
 
 @Plugin(type = MoleculeArchiveDashboardWidget.class, name = "BeakerWidget")
-public class MoleculeArchiveBeakerWidget extends AbstractBeakerWidget implements
+public class MoleculeArchiveBeakerWidget extends AbstractScriptableWidget implements
 	MoleculeArchiveDashboardWidget, SciJavaPlugin, Initializable
 {
 
@@ -54,16 +56,18 @@ public class MoleculeArchiveBeakerWidget extends AbstractBeakerWidget implements
 	protected MoleculeArchive<Molecule, MarsMetadata, MoleculeArchiveProperties<Molecule, MarsMetadata>, MoleculeArchiveIndex<Molecule, MarsMetadata>> archive;
 
 	@Override
-	public void initialize() {
-		super.initialize();
+	protected ScriptTemplates.Data getData() {
+		return ScriptTemplates.Data.ARCHIVE;
+	}
 
-		try {
-			loadScript("beaker",
-				"#@ Context scijavaContext\n#@ MoleculeArchive archive\n");
-		}
-		catch (IOException e) {
-			e.printStackTrace();
-		}
+	@Override
+	protected Map<String, Collection<String>> getDataNames() {
+		return getArchiveNames(archive);
+	}
+
+	@Override
+	protected Map<String, String> getExampleValues(final String name) {
+		return ChartScripts.getExampleValues(archive, name);
 	}
 
 	@Override

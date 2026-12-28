@@ -29,7 +29,8 @@
 
 package de.mpg.biochem.mars.fx.molecule.metadataTab.dashboard;
 
-import java.io.IOException;
+import java.util.Collection;
+import java.util.Map;
 
 import net.imagej.ops.Initializable;
 
@@ -37,7 +38,8 @@ import org.scijava.plugin.Plugin;
 import org.scijava.plugin.SciJavaPlugin;
 import org.scijava.script.ScriptModule;
 
-import de.mpg.biochem.mars.fx.dashboard.AbstractBeakerWidget;
+import de.mpg.biochem.mars.fx.dashboard.AbstractScriptableWidget;
+import de.mpg.biochem.mars.fx.dashboard.ScriptTemplates;
 import de.mpg.biochem.mars.metadata.MarsMetadata;
 import de.mpg.biochem.mars.molecule.Molecule;
 import de.mpg.biochem.mars.molecule.MoleculeArchive;
@@ -46,7 +48,7 @@ import de.mpg.biochem.mars.molecule.MoleculeArchiveProperties;
 
 @Plugin(type = MarsMetadataDashboardWidget.class,
 	name = "MarsMetadataBeakerWidget")
-public class MarsMetadataBeakerWidget extends AbstractBeakerWidget implements
+public class MarsMetadataBeakerWidget extends AbstractScriptableWidget implements
 	MarsMetadataDashboardWidget, SciJavaPlugin, Initializable
 {
 
@@ -54,16 +56,13 @@ public class MarsMetadataBeakerWidget extends AbstractBeakerWidget implements
 	protected MarsMetadata marsMetadata;
 
 	@Override
-	public void initialize() {
-		super.initialize();
+	protected ScriptTemplates.Data getData() {
+		return ScriptTemplates.Data.METADATA;
+	}
 
-		try {
-			loadScript("beaker",
-				"#@ Context scijavaContext\n#@ MoleculeArchive archive\n#@ MarsMetadata marsMetadata\n");
-		}
-		catch (IOException e) {
-			e.printStackTrace();
-		}
+	@Override
+	protected Map<String, Collection<String>> getDataNames() {
+		return getArchiveNames(archive);
 	}
 
 	@Override

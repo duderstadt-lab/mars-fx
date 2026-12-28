@@ -107,16 +107,19 @@ public class MarsDashboardWidgetService extends
 		return info.getPluginClass();
 	}
 
+	/** Sets the language of new script widgets. */
 	public void setDefaultScriptingLanguage(String language) {
-		prefService.put(MarsDashboardWidgetService.class,
-			"DefaultScriptingLanguage", language);
+		prefService.put(MarsDashboardWidgetService.class, "ScriptWidgetLanguage",
+			language);
 	}
 
+	/**
+	 * The language of new script widgets. Not the preference of earlier versions,
+	 * which was saved even if the user never chose a language.
+	 */
 	public String getDefaultScriptingLanguage() {
-		if (prefService.get(MarsDashboardWidgetService.class,
-			"DefaultScriptingLanguage") != null) return prefService.get(
-				MarsDashboardWidgetService.class, "DefaultScriptingLanguage");
-		else return "Groovy";
+		return prefService.get(MarsDashboardWidgetService.class,
+			"ScriptWidgetLanguage", "Python");
 	}
 
 	@Override

@@ -29,7 +29,8 @@
 
 package de.mpg.biochem.mars.fx.table.dashboard;
 
-import java.io.IOException;
+import java.util.Collection;
+import java.util.Map;
 
 import net.imagej.ops.Initializable;
 
@@ -37,26 +38,26 @@ import org.scijava.plugin.Plugin;
 import org.scijava.plugin.SciJavaPlugin;
 import org.scijava.script.ScriptModule;
 
-import de.mpg.biochem.mars.fx.dashboard.AbstractBeakerWidget;
+import de.mpg.biochem.mars.fx.dashboard.AbstractScriptableWidget;
+import de.mpg.biochem.mars.fx.dashboard.ScriptTemplates;
 import de.mpg.biochem.mars.table.MarsTable;
 
 @Plugin(type = MarsTableDashboardWidget.class, name = "MarsTableBeakerWidget")
-public class MarsTableBeakerWidget extends AbstractBeakerWidget implements
+public class MarsTableBeakerWidget extends AbstractScriptableWidget implements
 	MarsTableDashboardWidget, SciJavaPlugin, Initializable
 {
 
 	protected MarsTable table;
 
 	@Override
-	public void initialize() {
-		super.initialize();
+	protected ScriptTemplates.Data getData() {
+		return ScriptTemplates.Data.TABLE;
+	}
 
-		try {
-			loadScript("beaker", "#@ Context scijavaContext\n#@ MarsTable table\n");
-		}
-		catch (IOException e) {
-			e.printStackTrace();
-		}
+	@Override
+	protected Map<String, Collection<String>> getDataNames() {
+		return table == null ? Map.of() : Map.of("Table columns", table
+			.getColumnHeadingList());
 	}
 
 	@Override

@@ -29,12 +29,13 @@
 
 package de.mpg.biochem.mars.fx.dashboard;
 
+import java.util.List;
 import static org.kordamp.ikonli.fontawesome.FontAwesome.BOOK;
+import static org.kordamp.ikonli.octicons.Octicons.BEAKER_24;
 import static org.kordamp.ikonli.octicons.Octicons.CODE_16;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
@@ -42,7 +43,10 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.io.UnsupportedEncodingException;
 import java.io.Writer;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -50,7 +54,6 @@ import java.util.regex.Pattern;
 import net.imagej.ops.Initializable;
 
 import org.apache.commons.codec.binary.Base64;
-import org.apache.commons.io.IOUtils;
 import org.fxmisc.flowless.VirtualizedScrollPane;
 import org.fxmisc.richtext.InlineCssTextArea;
 import org.scijava.Context;
@@ -63,29 +66,50 @@ import org.scijava.script.ScriptLanguage;
 import org.scijava.script.ScriptModule;
 import org.scijava.script.ScriptService;
 
+import de.mpg.biochem.mars.fx.dialogs.AiHelpDialog;
+import de.mpg.biochem.mars.fx.dialogs.RoverConfirmationDialog;
 import de.mpg.biochem.mars.fx.editor.MarsScriptEditor;
 import de.mpg.biochem.mars.fx.python.PythonException;
 import de.mpg.biochem.mars.fx.python.PythonService;
 import de.mpg.biochem.mars.fx.util.ActionUtils;
+import de.mpg.biochem.mars.molecule.MoleculeArchive;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tab;
-import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.ToolBar;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
+import javafx.util.StringConverter;
 
+/**
+ * A widget that runs a script and shows what it returns, which can be an image,
+ * a table, text or a JavaFX node.
+ *
+ * @author Karl Duderstadt
+ */
 public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 	implements Initializable
 {
 
 	/** Height of the tabs and margins of a widget. */
 	private static final int HEADER_HEIGHT = 65;
+
+	/** All chart types of earlier versions needed a label for the x-axis. */
+	private static final Pattern OLD_CHART_OUTPUT = Pattern.compile(
+		"(?mi)^\\s*#\\s*@\\s*OUTPUT\\s+String\\s+xlabel\\b");
 
 	@Parameter
 	protected ScriptService scriptService;
@@ -106,21 +130,25 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 	protected PythonService pythonService;
 
 	protected WidgetLanguage language;
-	protected Label langLabel;
-	protected ToggleGroup languageGroup;
+	protected ComboBox<WidgetLanguage> languageBox;
+	private final MenuButton examplesButton = new MenuButton("Examples");
 	protected MarsScriptEditor codeArea;
 	protected InlineCssTextArea logArea;
 
 	// The figure of Python widgets as png data url.
 	protected String imgsrc;
 
-	// What Groovy and Jython widgets show.
-	private Node chart;
-
-	// What Python widgets show.
 	private final ImageView imageView = new ImageView();
 	private final Label messageLabel = new Label();
-	private final StackPane imagePane = new StackPane(imageView, messageLabel);
+	private final StackPane contentPane = new StackPane(imageView, messageLabel);
+
+	// The last script that wasn't written by the user.
+	private String template;
+
+	// The error of the last run or null.
+	private volatile String error;
+
+	private boolean updatingLanguage;
 
 	// The name of the language in the file a widget was loaded from.
 	private String savedLanguage;
@@ -131,6 +159,10 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 
 		messageLabel.setWrapText(true);
 		messageLabel.setPadding(new Insets(10));
+		messageLabel.setText("Click the refresh button to run the script.");
+		messageLabel.setMouseTransparent(true);
+		contentPane.setMinSize(0, 0);
+		setContent(getIcon(), contentPane);
 		imageView.setPreserveRatio(true);
 		// The same area as the figure size in getFigureWidth and getFigureHeight.
 		imageView.fitWidthProperty().bind(rootPane.widthProperty().subtract(2));
@@ -159,9 +191,30 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 		BorderPane scriptBorder = new BorderPane();
 		scriptBorder.setCenter(new VirtualizedScrollPane<>(codeArea));
 
-		langLabel = new Label();
-		langLabel.setPadding(new Insets(5, 5, 5, 5));
-		scriptBorder.setTop(langLabel);
+		languageBox = new ComboBox<>();
+		languageBox.getItems().setAll(WidgetLanguage.getChoices());
+		languageBox.setConverter(new StringConverter<WidgetLanguage>() {
+
+			@Override
+			public String toString(final WidgetLanguage value) {
+				return value == null ? "" : value.getLabel();
+			}
+
+			@Override
+			public WidgetLanguage fromString(final String string) {
+				return null;
+			}
+		});
+		languageBox.valueProperty().addListener((observable, oldValue, newValue) -> {
+			// Later, because this can ask the user and then set the old value again.
+			if (!updatingLanguage) Platform.runLater(() -> changeLanguage(newValue));
+		});
+		Button aiButton = new Button("Help for AI agents");
+		aiButton.setTooltip(new Tooltip(
+			"Text for an AI assistant that explains how to write a script for this widget"));
+		aiButton.setOnAction(e -> new AiHelpDialog(getNode().getScene().getWindow(),
+			getInstructions()).showAndWait());
+		scriptBorder.setTop(new ToolBar(languageBox, examplesButton, aiButton));
 
 		scriptTab.setContent(scriptBorder);
 		getTabPane().getTabs().add(scriptTab);
@@ -184,23 +237,167 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 
 		setLanguage(WidgetLanguage.fromPreference(marsDashboardWidgetService
 			.getDefaultScriptingLanguage()));
+		loadExample("Start");
+
+		rootPane.setMinSize(400, 350);
+		rootPane.setMaxSize(400, 350);
 	}
 
 	private void setLanguage(final WidgetLanguage language) {
 		this.language = language;
-		langLabel.setText(language.getLabel());
-		showContent();
+		updatingLanguage = true;
+		if (!languageBox.getItems().contains(language)) languageBox.getItems().add(
+			language);
+		languageBox.setValue(language);
+		updatingLanguage = false;
+
+		examplesButton.getItems().clear();
+		// There are no examples for Jython.
+		examplesButton.setDisable(language == WidgetLanguage.JYTHON);
+		ScriptTemplates.getExamples(getData(), language).forEach((label, name) -> {
+			final MenuItem item = new MenuItem(label);
+			item.setOnAction(e -> {
+				if (mayReplaceScript()) loadExample(name);
+			});
+			examplesButton.getItems().add(item);
+		});
 	}
 
-	/** Sets the chart that shows the outputs of Groovy and Jython scripts. */
-	protected void setChart(final Node icon, final Node chart) {
-		this.chart = chart;
-		getContentTab().setGraphic(icon);
-		showContent();
+	/** Names of the user for an example. */
+	protected Map<String, String> getExampleValues(final String name) {
+		return ScriptTemplates.getColumnValues(getDataNames().getOrDefault(
+			"Table columns", List.of()));
 	}
 
-	private void showContent() {
-		setContent(language == WidgetLanguage.PYTHON ? imagePane : chart);
+	/** The user chose a language, which needs a new script. */
+	private void changeLanguage(final WidgetLanguage newLanguage) {
+		if (newLanguage == language) return;
+		if (newLanguage == WidgetLanguage.JYTHON || !mayReplaceScript()) {
+			setLanguage(language);
+			return;
+		}
+		marsDashboardWidgetService.setDefaultScriptingLanguage(newLanguage
+			.getLabel());
+		setLanguage(newLanguage);
+		loadExample("Start");
+	}
+
+	/** Asks the user if they changed the script. */
+	private boolean mayReplaceScript() {
+		if (codeArea.getText().isBlank() || codeArea.getText().equals(template))
+			return true;
+		return new RoverConfirmationDialog(getNode().getScene().getWindow(),
+			"Replace your script? Your changes to it will be lost.", "Replace",
+			"Cancel").showAndWait().filter(button -> button == ButtonType.OK)
+				.isPresent();
+	}
+
+	private void loadExample(final String name) {
+		template = ScriptTemplates.get(getData(), language, name,
+			getExampleValues(name));
+		codeArea.replaceText(template);
+	}
+
+	/** Replaces the script. */
+	public void setScript(final WidgetLanguage language, final String script) {
+		setLanguage(language);
+		template = script;
+		codeArea.replaceText(script);
+	}
+
+	/** The instructions for an AI agent to write a script for this widget. */
+	String getInstructions() {
+		return ScriptTemplates.getInstructions(getData(), language, getDataNames(),
+			codeArea.getText(), error);
+	}
+
+	/** The kind of data the script has. */
+	protected abstract ScriptTemplates.Data getData();
+
+	/** The names in the data by kind, such as "Parameters". */
+	protected abstract Map<String, Collection<String>> getDataNames();
+
+	/** The names in an archive for {@link #getDataNames()}. */
+	protected static Map<String, Collection<String>> getArchiveNames(
+		final MoleculeArchive<?, ?, ?, ?> archive)
+	{
+		final Map<String, Collection<String>> names = new LinkedHashMap<>();
+		if (archive == null) return names;
+		names.put("Parameters", new TreeSet<>(archive.properties()
+			.getParameterSet()));
+		names.put("Table columns", new TreeSet<>(archive.properties()
+			.getColumnSet()));
+		names.put("Tags", new TreeSet<>(archive.properties().getTagSet()));
+		names.put("Regions", new TreeSet<>(archive.properties().getRegionSet()));
+		names.put("Positions", new TreeSet<>(archive.properties()
+			.getPositionSet()));
+		return names;
+	}
+
+	@Override
+	public void run() {
+		error = null;
+		final Map<String, Object> outputs = runScript();
+		if (outputs != null) show(outputs);
+		else if (error != null && language != WidgetLanguage.PYTHON) showMessage(
+			"The script has an error. The log shows the details.");
+	}
+
+	/** Shows the first output that is something to look at. */
+	private void show(final Map<String, Object> outputs) {
+		final Object value = outputs.containsKey("imgsrc") ? outputs.get("imgsrc")
+			: outputs.values().stream().filter(output -> output instanceof String ||
+				output instanceof Node).findFirst().orElse(null);
+
+		if (value instanceof String && ((String) value).startsWith("data:image")) {
+			imgsrc = (String) value;
+			Platform.runLater(this::loadImage);
+			return;
+		}
+		if (OLD_CHART_OUTPUT.matcher(codeArea.getText()).find()) {
+			fail("This script was written for a chart type that Mars no longer has. " +
+				"Choose an example, or use \"Help for AI agents\" to have it converted.");
+			return;
+		}
+		if (value == null) {
+			fail("The script has no output to show. " + (language ==
+				WidgetLanguage.PYTHON ? "Set imgsrc to the image of a figure."
+					: "It needs an output with text or a JavaFX node."));
+			return;
+		}
+		imgsrc = null;
+		Platform.runLater(() -> {
+			if (value instanceof Node) showNode((Node) value);
+			else {
+				final TextArea text = new TextArea((String) value);
+				text.setEditable(false);
+				text.setWrapText(true);
+				showNode(text);
+			}
+		});
+	}
+
+	private void fail(final String message) {
+		error = message;
+		writeToLog(message);
+		showMessage(message);
+	}
+
+	/** Shows a message, unless there still is something from an earlier run. */
+	private void showMessage(final String message) {
+		Platform.runLater(() -> {
+			if (isEmpty()) messageLabel.setText(message);
+		});
+	}
+
+	private boolean isEmpty() {
+		return contentPane.getChildren().contains(imageView) && imageView
+			.getImage() == null;
+	}
+
+	private void showNode(final Node node) {
+		contentPane.getChildren().setAll(node, messageLabel);
+		messageLabel.setText("");
 	}
 
 	/** Width of the figures of Python scripts in inches. */
@@ -214,7 +411,6 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 	}
 
 	private Map<String, Object> runPython() {
-		Platform.runLater(() -> messageLabel.setText(""));
 		try {
 			return pythonService.run(codeArea.getText(), module -> {
 				setScriptInputs(module);
@@ -223,22 +419,18 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 			}, message -> {
 				writeToLog(message);
 				// Shows the progress of the setup before the first image.
-				Platform.runLater(() -> {
-					if (imgsrc == null) messageLabel.setText(message);
-				});
+				showMessage(message);
 			});
 		}
 		catch (PythonException e) {
 			writeToLog(e.getMessage());
-			Platform.runLater(() -> {
-				if (imgsrc == null) messageLabel.setText(e.getSummary() +
-					" The log shows the details.");
-			});
+			showMessage(e.getSummary() + " The log shows the details.");
+			error = e.getMessage();
 			return null;
 		}
 		catch (InterruptedException e) {
 			writeToLog("Stopped.");
-			Platform.runLater(() -> messageLabel.setText(""));
+			showMessage("Stopped.");
 			return null;
 		}
 	}
@@ -250,7 +442,7 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 
 		ScriptLanguage lang = scriptService.getLanguageByName(language.getLabel());
 		if (lang == null) {
-			writeToLog("This version of Fiji can't run " + language.getLabel() +
+			fail("This version of Fiji can't run " + language.getLabel() +
 				" scripts.");
 			return null;
 		}
@@ -306,7 +498,10 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 			return null;
 		}
 
-		if (errorConsole.errorsFound()) return null;
+		if (errorConsole.errorsFound()) {
+			error = errorConsole.getText();
+			return null;
+		}
 
 		outputPS.close();
 		errorPS.close();
@@ -316,66 +511,11 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 
 	protected abstract void setScriptInputs(ScriptModule module);
 
-	protected void loadScript(String name) throws IOException {
-		loadScript(name, null);
-	}
-
-	protected void loadScript(String name, String inputParameters)
-		throws IOException
-	{
-		if (language == WidgetLanguage.GROOVY) {
-			name += ".groovy";
-		}
-		else {
-			name += ".py";
-			if (inputParameters != null) inputParameters = getPythonInputs(
-				inputParameters);
-		}
-		InputStream is = de.mpg.biochem.mars.fx.dashboard.MarsDashboardWidget.class
-			.getResourceAsStream(name);
-		String scriptTemplate = (inputParameters != null) ? inputParameters +
-			IOUtils.toString(is, "UTF-8") : IOUtils.toString(is, "UTF-8");
-		is.close();
-		codeArea.replaceText(scriptTemplate);
-	}
-
-	/** Explains the inputs, because the objects differ from those in Groovy. */
-	private static String getPythonInputs(final String inputParameters) {
-		String inputs = inputParameters.replace("#@ Context scijavaContext\n", "");
-		if (inputs.contains("#@ Molecule molecule")) inputs +=
-			"# molecule.table is a pandas DataFrame, molecule.parameters a dictionary\n" +
-				"# and molecule.tags a list. Changes are not saved in Mars.\n";
-		else if (inputs.contains("#@ MarsMetadata marsMetadata")) inputs +=
-			"# marsMetadata.parameters is a dictionary and marsMetadata.tags a list.\n" +
-				"# Changes are not saved in Mars.\n";
-		else if (inputs.contains("#@ MoleculeArchive archive")) inputs +=
-			"# for molecule in archive:\n" +
-				"#     molecule.table is a pandas DataFrame, molecule.parameters a\n" +
-				"#     dictionary and molecule.tags a list. Changes are not saved in Mars.\n";
-		else if (inputs.contains("#@ MarsTable table")) inputs +=
-			"# table is a pandas DataFrame. Changes are not saved in Mars.\n";
-		return inputs;
-	}
-
-	/** Shows the image a Python script made. */
-	protected void showImage(final Map<String, Object> outputs) {
-		if (!(outputs.get("imgsrc") instanceof String)) {
-			writeToLog("required output imgsrc is missing.");
-			Platform.runLater(() -> {
-				if (imgsrc == null) messageLabel.setText(
-					"The output imgsrc of the script is missing.");
-			});
-			return;
-		}
-		imgsrc = (String) outputs.get("imgsrc");
-		Platform.runLater(this::loadImage);
-	}
-
 	private void loadImage() {
 		final byte[] bytes = Base64.decodeBase64(imgsrc.substring(imgsrc.indexOf(
 			',') + 1));
 		imageView.setImage(new Image(new ByteArrayInputStream(bytes)));
-		messageLabel.setText("");
+		showNode(imageView);
 	}
 
 	@Override
@@ -407,6 +547,16 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 	}
 
 	@Override
+	public Node getIcon() {
+		return ActionUtils.icon(BEAKER_24, "1.2em");
+	}
+
+	@Override
+	public String getLabel() {
+		return "Script: make your own chart";
+	}
+
+	@Override
 	public void close() {
 		super.close();
 		codeArea.cleanup();
@@ -434,6 +584,7 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 
 		private InlineCssTextArea logarea;
 		private boolean errorsFound = false;
+		private final StringBuffer text = new StringBuffer();
 
 		public ErrorConsole(InlineCssTextArea logarea) {
 			this.logarea = logarea;
@@ -442,7 +593,12 @@ public abstract class AbstractScriptableWidget extends AbstractDashboardWidget
 		@Override
 		public void write(int i) throws IOException {
 			errorsFound = true;
+			text.append((char) i);
 			Platform.runLater(() -> logarea.appendText(String.valueOf((char) i)));
+		}
+
+		public String getText() {
+			return text.toString();
 		}
 
 		public boolean errorsFound() {

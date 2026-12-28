@@ -106,9 +106,12 @@ public class MoleculeDashboard<M extends Molecule> extends
 
 	@Override
 	public ArrayList<String> getWidgetToolbarOrder() {
-		return new ArrayList<String>(Arrays.asList("MoleculeCategoryChartWidget",
-			"MoleculeHistogramWidget", "MoleculeXYChartWidget",
-			"MoleculeBubbleChartWidget"));
+		return new ArrayList<String>(Arrays.asList("MoleculeBeakerWidget"));
+	}
+
+	@Override
+	protected String getScriptWidgetName() {
+		return "MoleculeBeakerWidget";
 	}
 
 	@Override

@@ -73,9 +73,12 @@ public class MarsTableDashboard extends
 
 	@Override
 	public ArrayList<String> getWidgetToolbarOrder() {
-		return new ArrayList<String>(Arrays.asList("MarsTableCategoryChartWidget",
-			"MarsTableHistogramWidget", "MarsTableXYChartWidget",
-			"MarsTableBubbleChartWidget"));
+		return new ArrayList<String>(Arrays.asList("MarsTableBeakerWidget"));
+	}
+
+	@Override
+	protected String getScriptWidgetName() {
+		return "MarsTableBeakerWidget";
 	}
 
 	public void setTable(MarsTable table) {

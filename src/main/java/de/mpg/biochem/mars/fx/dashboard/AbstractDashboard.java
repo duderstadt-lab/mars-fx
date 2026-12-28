@@ -46,6 +46,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.scijava.Context;
+import org.scijava.log.LogService;
 import org.scijava.object.ObjectService;
 import org.scijava.plugin.Parameter;
 
@@ -65,7 +66,6 @@ import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ToolBar;
 import javafx.scene.input.DragEvent;
@@ -84,6 +84,9 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 	protected MarsDashboardWidgetService marsDashboardWidgetService;
 
 	@Parameter
+	protected LogService log;
+
+	@Parameter
 	protected ObjectService objectService;
 
 	private BorderPane borderPane;
@@ -91,7 +94,6 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 	private ScrollPane scrollPane;
 	private MarsJFXMasonryPane widgetPane;
 	private ToolBar toolbar;
-	private ComboBox<String> widgetScriptLanguage;
 
 	private final int MAX_THREADS = 1;
 
@@ -146,18 +148,6 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 		Region spacer = new Region();
 		HBox.setHgrow(spacer, Priority.ALWAYS);
 		toolbar.getItems().add(spacer);
-
-		// preview renderer type choice box
-		widgetScriptLanguage = new ComboBox<>();
-		widgetScriptLanguage.setFocusTraversable(false);
-		for (WidgetLanguage language : WidgetLanguage.getChoices())
-			widgetScriptLanguage.getItems().add(language.getLabel());
-		widgetScriptLanguage.getSelectionModel().selectedItemProperty().addListener(
-			(ob, o, n) -> {
-				if (marsDashboardWidgetService != null) marsDashboardWidgetService
-					.setDefaultScriptingLanguage(n);
-			});
-		toolbar.getItems().add(widgetScriptLanguage);
 
 		toolbar.getItems().addAll(ActionUtils.createToolBarButton(removeAllWidgets),
 			ActionUtils.createToolBarButton(stopAllWidgets), ActionUtils
@@ -284,10 +274,11 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 		MarsDashboardWidget dummyWidgetForIcon = marsDashboardWidgetService
 			.createWidget(widgetName);
 
-		ButtonBase widgetButton = ActionUtils.createToolBarButton(widgetName,
-			dummyWidgetForIcon.getIcon(), e -> {
+		ButtonBase widgetButton = ActionUtils.createToolBarButton(dummyWidgetForIcon
+			.getLabel(), dummyWidgetForIcon.getIcon(), e -> {
 				W widget = createWidget(widgetName);
 				addWidget(widget);
+				if (widget.isRunWhenAdded()) runWidget(widget);
 			}, null);
 
 		return widgetButton;
@@ -295,10 +286,6 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 
 	protected void discoverWidgets() {
 		if (marsDashboardWidgetService == null) return;
-
-		widgetScriptLanguage.getSelectionModel().select(WidgetLanguage
-			.fromPreference(marsDashboardWidgetService.getDefaultScriptingLanguage())
-			.getLabel());
 
 		Set<String> discoveredWidgets = getWidgetNames();
 
@@ -338,8 +325,8 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 
 					if ("name".equals(jParser.getCurrentName())) {
 						jParser.nextToken();
-						widget = createWidget(jParser.getText());
-						addWidget(widget);
+						widget = createSavedWidget(jParser.getText());
+						if (widget != null) addWidget(widget);
 					}
 
 					jParser.nextToken();
@@ -347,6 +334,7 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 					if ("settings".equals(jParser.getCurrentName())) {
 						jParser.nextToken();
 						if (widget != null) widget.fromJSON(jParser);
+						else jParser.skipChildren();
 					}
 				}
 			}
@@ -368,8 +356,8 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 
 					if ("Name".equals(jParser.getCurrentName())) {
 						jParser.nextToken();
-						widget = createWidget(jParser.getText());
-						addWidget(widget);
+						widget = createSavedWidget(jParser.getText());
+						if (widget != null) addWidget(widget);
 					}
 
 					jParser.nextToken();
@@ -377,11 +365,38 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 					if ("Settings".equals(jParser.getCurrentName())) {
 						jParser.nextToken();
 						if (widget != null) widget.fromJSON(jParser);
+						else jParser.skipChildren();
 					}
 				}
 			}
 		});
 	}
+
+	/**
+	 * Creates a widget of an archive or rover file.
+	 *
+	 * @return null if there is no such widget, so the others can still be loaded.
+	 */
+	private W createSavedWidget(final String widgetName) {
+		if (getWidgetNames().contains(widgetName)) return createWidget(widgetName);
+		// The chart types of earlier versions, which all had a script.
+		if (widgetName.matches(".*(CategoryChart|Histogram|XYChart|BubbleChart)Widget"))
+			return createWidget(getScriptWidgetName());
+		log.warn("This version of Mars has no " + widgetName + ". It was left out.");
+		return null;
+	}
+
+	/** Adds a widget with a Python script and runs it. */
+	public void addScriptWidget(final String script) {
+		final W widget = createWidget(getScriptWidgetName());
+		((AbstractScriptableWidget) widget).setScript(WidgetLanguage.PYTHON,
+			script);
+		addWidget(widget);
+		runWidget(widget);
+	}
+
+	/** The name of the widget for scripts. */
+	protected abstract String getScriptWidgetName();
 
 	public abstract W createWidget(String widgetName);
 
@@ -407,18 +422,31 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 
 		@Override
 		public void run() {
-			if (canceled.get()) return;
-			thread = Thread.currentThread();
-			runnable.run();
-			Platform.runLater(new Runnable() {
-
-				@Override
-				public void run() {
-					runnable.stopSpinning();
+			synchronized (this) {
+				if (canceled.get()) return;
+				thread = Thread.currentThread();
+				// Of a widget that was stopped before.
+				Thread.interrupted();
+			}
+			try {
+				runnable.run();
+			}
+			catch (RuntimeException e) {
+				log.error("The widget " + runnable.getName() + " failed", e);
+			}
+			finally {
+				// So stop doesn't interrupt the next widget.
+				synchronized (this) {
+					thread = null;
 				}
-			});
+			}
+			// A widget that was stopped can already be running again.
+			if (canceled.get()) return;
 			activeWidgets.remove(this);
 			runnable.setRunning(false);
+			Platform.runLater(() -> {
+				if (!runnable.isRunning()) runnable.stopSpinning();
+			});
 		}
 
 		public MarsDashboardWidget getWidget() {
@@ -426,8 +454,11 @@ public abstract class AbstractDashboard<W extends MarsDashboardWidget> extends
 		}
 
 		public void stop() {
-			if (thread != null) thread.interrupt();
-			canceled.set(true);
+			synchronized (this) {
+				canceled.set(true);
+				if (thread != null) thread.interrupt();
+			}
+			activeWidgets.remove(this);
 			runnable.stopSpinning();
 			runnable.setRunning(false);
 		}

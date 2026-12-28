@@ -39,6 +39,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -227,7 +228,7 @@ public class PythonService extends AbstractService implements ImageJService {
 		final Object error = task.outputs.get("error");
 		if (error != null) throw new PythonException(SCRIPT_ERROR, error.toString()
 			.stripTrailing(), null);
-		final Map<String, Object> results = new HashMap<>();
+		final Map<String, Object> results = new LinkedHashMap<>();
 		((Map<?, ?>) task.outputs.get("outputs")).forEach((name, value) -> results
 			.put(name.toString(), value));
 		return results;

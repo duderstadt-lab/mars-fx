@@ -13,6 +13,7 @@ matplotlib.use("Agg")
 
 import functools as _functools
 import os as _os
+import re as _re
 import struct as _struct
 import sys as _sys
 import time as _time
@@ -21,6 +22,7 @@ from collections import OrderedDict as _OrderedDict
 
 import matplotlib.pyplot as _plt
 import numpy as _np
+import pandas as _pd
 
 import marspylib.yama.io.object_archive as _object_archive
 import marspylib.yama.io.transverseflow as _transverseflow
@@ -39,6 +41,7 @@ from marspylib.yama.smile.reader import SmileToken as _SmileToken
 from marspylib.yama.smile.vint import read_positive_vint as _read_positive_vint
 
 # Strings longer than this can't be read by the JSON parser of Mars.
+_MAX_TABLE_ROWS = 10_000
 _MAX_STRING_LENGTH = 20_000_000
 
 # Parsed records are kept until their data exceeds this number of bytes.
@@ -327,6 +330,59 @@ _RECORD_HINTS = {
 }
 
 
+# -- tracks in tables ---------------------------------------------------------
+
+# The same rules as in the class TrackColumns of mars-fx.
+_TIME_COLUMNS = ("Time_(s)", "Time (s)", "Time", "T", "slice")
+
+
+def _time_start(column):
+    """Where the name of the time starts, or None if it isn't a time."""
+    for name in _TIME_COLUMNS:
+        if column == name:
+            return 0
+        if column.endswith("_" + name):
+            return len(column) - len(name)
+    return None
+
+
+def _track_prefix(columns, column):
+    """What all columns of the track start with."""
+    prefixes = [name[: _time_start(name)] for name in columns if _time_start(name)]
+    return max(
+        (p for p in prefixes if column.startswith(p) or column + "_" == p),
+        key=len,
+        default="",
+    )
+
+
+def _track_numbers(columns, item):
+    if "*" not in item:
+        return [""] if item in columns else []
+    start, end = item.split("*", 1)
+    numbers = [
+        name[len(start) : len(name) - len(end)]
+        for name in columns
+        if len(name) > len(start) + len(end)
+        and name.startswith(start)
+        and name.endswith(end)
+    ]
+    return sorted((n for n in numbers if _re.fullmatch("[0-9]{1,9}", n)), key=int)
+
+
+def _region_column(columns, region_column, prefix):
+    start = _time_start(region_column)
+    if start is not None and prefix + region_column[start:] in columns:
+        return prefix + region_column[start:]
+    return region_column if region_column in columns else None
+
+
+def _video_length(metadata):
+    if metadata is None or not metadata.images:
+        return 0
+    return metadata.images[0].get("sizeT") or 0
+
+
 def _missing_attribute(hints):
     def __getattr__(self, name):
         kind = type(self).__name__.lstrip("_")
@@ -363,6 +419,47 @@ class _MarsArchive(_Archive):
         properties = _read_properties(_open_record(self._mars.one("properties")))
         properties.archive_type = self._type
         return properties
+
+    def tracks(self, molecule, x, y, region=None):
+        """The tracks of a molecule as DataFrames with the columns x and y.
+
+        x and y are names of columns, with * for the number of numbered tracks.
+        Only rows with both values are used and, if there is a region, only
+        those in it. A track can be empty."""
+        metadata = self.get_metadata(molecule.metadata_uid)
+        limits = None
+        if region is not None:
+            limits = molecule.regions.get(region)
+            if limits is None and metadata is not None:
+                limits = metadata.regions.get(region)
+            if limits is None:
+                return []
+        table = molecule.table
+        columns = list(table.columns)
+        numeric = {c for c in columns if table[c].dtype.kind in "fiu"}
+        length = _video_length(metadata)
+        tracks = []
+        for number in _track_numbers(columns, y):
+            x_column = x.replace("*", number) if number else x
+            y_column = y.replace("*", number) if number else y
+            if x_column not in numeric or y_column not in numeric:
+                continue
+            prefix = _track_prefix(columns, y_column)
+            rows = table[x_column].notna() & table[y_column].notna()
+            if limits is not None:
+                column = _region_column(columns, limits.column, prefix)
+                if column not in numeric:
+                    continue
+                rows &= table[column].between(limits.start, limits.end)
+            track = _pd.DataFrame(
+                {"x": table[x_column][rows], "y": table[y_column][rows]}
+            ).reset_index(drop=True)
+            frame = next((c for c in (prefix + "T", "T") if c in numeric), None)
+            track.attrs["until_end"] = bool(
+                frame and length and table[frame][rows].max() >= length - 1
+            )
+            tracks.append(track)
+        return tracks
 
     def _index(self, kind):
         import json
@@ -451,8 +548,37 @@ def _redirect_output(task):
     _sys.stderr = _output
 
 
+def _plain_table(name, table):
+    """Converts a DataFrame, with the index as first columns if it has names or
+    isn't just the numbers of the rows."""
+    if not isinstance(table.index, _pd.RangeIndex) or table.index.name:
+        table = table.reset_index()
+    if len(table) > _MAX_TABLE_ROWS:
+        print(f"Only the first {_MAX_TABLE_ROWS} of {len(table)} rows are shown.")
+        table = table.head(_MAX_TABLE_ROWS)
+
+    def cell(value):
+        if isinstance(value, _np.generic):
+            value = value.item()
+        if isinstance(value, float) and value != value:
+            return None
+        if value is None or isinstance(value, (bool, int, float)):
+            return value
+        return str(value)
+
+    return {
+        "columns": [str(column) for column in table.columns],
+        "rows": [
+            [cell(value) for value in row]
+            for row in table.itertuples(index=False, name=None)
+        ],
+    }
+
+
 def _plain(name, value):
     """Converts an output to a value Mars can receive."""
+    if isinstance(value, _pd.DataFrame):
+        return _plain_table(name, value)
     if hasattr(value, "tolist"):
         value = value.tolist()
     if isinstance(value, (list, tuple)):
@@ -462,7 +588,7 @@ def _plain(name, value):
     if not isinstance(value, str):
         raise TypeError(
             f"The output {name} is a {type(value).__name__}, but Mars can only "
-            "receive text, numbers and lists of them. Use "
+            "receive text, numbers, tables and lists. Use "
             "mars.figure_to_imgsrc(fig) to turn a figure into an image."
         )
     if len(value) > _MAX_STRING_LENGTH:

@@ -105,9 +105,12 @@ public class MarsMetadataDashboard<I extends MarsMetadata> extends
 
 	@Override
 	public ArrayList<String> getWidgetToolbarOrder() {
-		return new ArrayList<String>(Arrays.asList(
-			"MarsMetadataCategoryChartWidget", "MarsMetadataHistogramWidget",
-			"MarsMetadataXYChartWidget", "MarsMetadataBubbleChartWidget"));
+		return new ArrayList<String>(Arrays.asList("MarsMetadataBeakerWidget"));
+	}
+
+	@Override
+	protected String getScriptWidgetName() {
+		return "MarsMetadataBeakerWidget";
 	}
 
 	@Override
